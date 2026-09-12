@@ -9,6 +9,7 @@
 
 import type { Book, BookDetails, ReadingSession } from "@/data/books";
 import { dbExec, dbQuery } from "./client";
+import type { SyncBook, SyncSession } from "@/lib/sync/protocol";
 
 /** Mirrors ActiveSession in store/books.tsx (duplicated to avoid a store cycle). */
 export interface ActiveSessionRow {
@@ -235,4 +236,157 @@ export async function setActiveSessionRow(s: ActiveSessionRow): Promise<void> {
 
 export async function clearActiveSessionRow(): Promise<void> {
   await dbExec(`DELETE FROM active_session WHERE user_id = ?`, [USER_ID]);
+}
+
+// ---------------------------------------------------------------------------
+// Sync: dirty reads + last-write-wins apply.
+// ---------------------------------------------------------------------------
+
+function rowToSyncBook(row: BookRow): SyncBook {
+  return {
+    id: str(row.id),
+    title: str(row.title),
+    author: str(row.author),
+    status: str(row.status, "want-to-read"),
+    genre: str(row.genre, ""),
+    totalPages: num(row.total_pages),
+    currentPage: num(row.current_page),
+    addedAt: str(row.added_at),
+    addedOrder: num(row.added_order),
+    finishedMonth: typeof row.finished_month === "number" ? row.finished_month : null,
+    coverUrl: typeof row.cover_url === "string" ? row.cover_url : null,
+    publishYear: typeof row.publish_year === "number" ? row.publish_year : null,
+    detailsJson: typeof row.details === "string" ? (row.details as string) : null,
+    coverJson: typeof row.cover === "string" ? (row.cover as string) : "{}",
+    updatedAt: num(row.updated_at),
+    deletedAt: typeof row.deleted_at === "number" ? row.deleted_at : null,
+  };
+}
+
+function rowToSyncSession(row: SessionRow): SyncSession {
+  return {
+    id: str(row.id),
+    bookId: str(row.book_id),
+    fromPage: num(row.from_page),
+    toPage: num(row.to_page),
+    pages: num(row.pages),
+    minutes: num(row.minutes),
+    createdAt: num(row.created_at),
+    updatedAt: num(row.updated_at),
+    deletedAt: typeof row.deleted_at === "number" ? row.deleted_at : null,
+  };
+}
+
+/** Rows changed since `since` (strictly greater), including tombstones. */
+export async function listDirtyBooks(since: number): Promise<SyncBook[]> {
+  const rows = await dbQuery<BookRow>(
+    `SELECT * FROM books WHERE user_id = ? AND updated_at > ? ORDER BY updated_at ASC`,
+    [USER_ID, since],
+  );
+  return rows.map(rowToSyncBook);
+}
+
+/** Rows changed since `since` (strictly greater), including tombstones. */
+export async function listDirtySessions(since: number): Promise<SyncSession[]> {
+  const rows = await dbQuery<SessionRow>(
+    `SELECT * FROM reading_sessions WHERE user_id = ? AND updated_at > ? ORDER BY updated_at ASC`,
+    [USER_ID, since],
+  );
+  return rows.map(rowToSyncSession);
+}
+
+/** Local updated_at clocks, for client-side last-write-wins comparison. */
+export async function getLocalBookClocks(): Promise<Map<string, number>> {
+  const rows = await dbQuery<BookRow>(`SELECT id, updated_at FROM books WHERE user_id = ?`, [
+    USER_ID,
+  ]);
+  return new Map(rows.map((r) => [str(r.id), num(r.updated_at)]));
+}
+
+/** Local updated_at clocks, for client-side last-write-wins comparison. */
+export async function getLocalSessionClocks(): Promise<Map<string, number>> {
+  const rows = await dbQuery<SessionRow>(
+    `SELECT id, updated_at FROM reading_sessions WHERE user_id = ?`,
+    [USER_ID],
+  );
+  return new Map(rows.map((r) => [str(r.id), num(r.updated_at)]));
+}
+
+function syncBookToColumns(b: SyncBook): (string | number | null)[] {
+  return [
+    b.id,
+    USER_ID,
+    b.title,
+    b.author,
+    b.status,
+    b.genre,
+    b.totalPages,
+    b.currentPage,
+    b.addedAt,
+    b.addedOrder,
+    b.finishedMonth,
+    b.coverUrl,
+    b.publishYear,
+    b.detailsJson,
+    b.coverJson,
+    b.updatedAt,
+    b.deletedAt,
+  ];
+}
+
+/**
+ * Insert-or-replace a book from the server. Caller must have already applied
+ * last-write-wins (incoming.updatedAt > local clock, or unknown locally).
+ * A server tombstone (deletedAt != null) deletes the local row instead.
+ */
+export async function applyRemoteBook(b: SyncBook): Promise<void> {
+  if (b.deletedAt != null) {
+    await dbExec(`DELETE FROM books WHERE id = ? AND user_id = ?`, [b.id, USER_ID]);
+    return;
+  }
+  await dbExec(
+    `INSERT OR REPLACE INTO books (id, user_id, title, author, status, genre,
+       total_pages, current_page, added_at, added_order, finished_month,
+       cover_url, publish_year, details, cover, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    syncBookToColumns(b),
+  );
+}
+
+/**
+ * Insert-or-replace a session from the server (LWW checked by caller).
+ * Tombstones delete the local row. Sessions whose book is unknown locally
+ * are skipped — the book pull always runs first, so a missing book means
+ * the parent is deleted and the orphan would violate the FK.
+ */
+export async function applyRemoteSession(s: SyncSession): Promise<void> {
+  if (s.deletedAt != null) {
+    await dbExec(`DELETE FROM reading_sessions WHERE id = ? AND user_id = ?`, [
+      s.id,
+      USER_ID,
+    ]);
+    return;
+  }
+  const parent = await dbQuery<BookRow>(`SELECT id FROM books WHERE id = ? AND user_id = ?`, [
+    s.bookId,
+    USER_ID,
+  ]);
+  if (parent.length === 0) return;
+  await dbExec(
+    `INSERT OR REPLACE INTO reading_sessions (id, user_id, book_id, from_page,
+       to_page, pages, minutes, created_at, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      s.id,
+      USER_ID,
+      s.bookId,
+      s.fromPage,
+      s.toPage,
+      s.pages,
+      s.minutes,
+      s.createdAt,
+      s.updatedAt,
+      s.deletedAt,
+    ],
+  );
 }

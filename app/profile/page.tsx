@@ -5,6 +5,7 @@ import { ChevronRight, Heart, Settings } from "lucide-react";
 import BottomNav from "@/components/BottomNav";
 import ExportLibraryButton from "@/components/ExportLibraryButton";
 import ReadingGoalCard from "@/components/ReadingGoalCard";
+import SyncSection from "@/components/SyncSection";
 import { useBooks } from "@/store/books";
 
 export default function ProfilePage() {
@@ -51,6 +52,10 @@ export default function ProfilePage() {
 
           <div className="mt-5">
             <ReadingGoalCard booksRead={readCount} initialTarget={12} />
+          </div>
+
+          <div className="mt-4">
+            <SyncSection />
           </div>
 
           <nav

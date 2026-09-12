@@ -86,6 +86,8 @@ interface BooksContextValue {
   getSessions: (bookId: string) => ReadingSession[];
   startSession: (bookId: string, startPage: number) => Promise<void>;
   endActiveSession: () => Promise<void>;
+  /** Re-read books/sessions/active session from the on-device DB. */
+  refresh: () => Promise<void>;
 }
 
 const BooksContext = createContext<BooksContextValue | null>(null);
@@ -472,6 +474,22 @@ export function BooksProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const refresh = useCallback(async () => {
+    if (!dbAvailable.current) return;
+    try {
+      const [nextBooks, nextSessions, nextActive] = await Promise.all([
+        listBooks(),
+        listSessions(),
+        getActiveSessionRow(),
+      ]);
+      setBooks(nextBooks);
+      setSessions(nextSessions);
+      setActiveSession(nextActive);
+    } catch {
+      // Keep the current in-memory state on read failure.
+    }
+  }, []);
+
   const value = useMemo(
     () => ({
       books,
@@ -487,6 +505,7 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       getSessions,
       startSession,
       endActiveSession,
+      refresh,
     }),
     [
       books,
@@ -502,6 +521,7 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       getSessions,
       startSession,
       endActiveSession,
+      refresh,
     ],
   );
 

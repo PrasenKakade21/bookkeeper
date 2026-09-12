@@ -1,0 +1,58 @@
+/**
+ * Push/pull wire protocol shared by the API routes and the sync engine.
+ *
+ * Clocks: `updatedAt`/`deletedAt` are epoch-ms. Last-write-wins on
+ * `updatedAt`, compared both on the server (per-user) and on the client.
+ * `detailsJson`/`coverJson` travel as pre-serialized JSON strings so the
+ * server stays a dumb LWW store with no knowledge of Book internals.
+ */
+
+export interface SyncBook {
+  id: string;
+  title: string;
+  author: string;
+  status: string;
+  genre: string;
+  totalPages: number;
+  currentPage: number;
+  addedAt: string;
+  addedOrder: number;
+  finishedMonth: number | null;
+  coverUrl: string | null;
+  publishYear: number | null;
+  detailsJson: string | null;
+  coverJson: string;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+export interface SyncSession {
+  id: string;
+  bookId: string;
+  fromPage: number;
+  toPage: number;
+  pages: number;
+  minutes: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+export interface PushBody {
+  books: SyncBook[];
+  sessions: SyncSession[];
+}
+
+export interface PullBody {
+  /** Return rows with updatedAt strictly greater than this. */
+  since: number;
+}
+
+export interface PullResult {
+  books: SyncBook[];
+  sessions: SyncSession[];
+  serverTime: number;
+}
+
+/** Abuse cap per push/pull payload (the ledger is tiny; this is generous). */
+export const SYNC_PAGE_LIMIT = 500;
