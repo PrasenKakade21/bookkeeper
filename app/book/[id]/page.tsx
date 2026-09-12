@@ -1,0 +1,317 @@
+"use client";
+
+import { useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import {
+  ArrowUpRight,
+  BookOpenText,
+  ChevronRight,
+  Ellipsis,
+  LoaderCircle,
+  RefreshCw,
+  Star,
+  Timer,
+} from "lucide-react";
+import BackButton from "@/components/BackButton";
+import BookCover from "@/components/BookCover";
+import StatusEditor from "@/components/StatusEditor";
+import { useBooks } from "@/store/books";
+import { getOpenLibraryInfo } from "@/lib/openlibrary";
+
+function formatCount(n: number): string {
+  if (n >= 1000) {
+    const k = n / 1000;
+    return `${k >= 100 ? Math.round(k) : k.toFixed(1).replace(/\.0$/, "")}K`;
+  }
+  return `${n}`;
+}
+
+function Stars({ average }: { average: number }) {
+  return (
+    <span className="flex items-center gap-[3px]" aria-label={`Rated ${average.toFixed(1)} out of 5`}>
+      {Array.from({ length: 5 }).map((_, i) => {
+        const filled = average >= i + 0.75;
+        const half = !filled && average >= i + 0.25;
+        return (
+          <Star
+            key={i}
+            className="h-4 w-4"
+            strokeWidth={1.6}
+            fill={filled ? "#d68c45" : half ? "url(#half)" : "none"}
+            color={filled || half ? "#d68c45" : "#a09a8c"}
+          />
+        );
+      })}
+      <svg width="0" height="0" aria-hidden>
+        <defs>
+          <linearGradient id="half">
+            <stop offset="50%" stopColor="#d68c45" />
+            <stop offset="50%" stopColor="transparent" />
+          </linearGradient>
+        </defs>
+      </svg>
+    </span>
+  );
+}
+
+export default function BookDetailsPage() {
+  const params = useParams<{ id: string }>();
+  const { getBook, enrichBook, ready } = useBooks();
+  const book = ready ? getBook(params.id) : undefined;
+  // Enrichment is fetched on demand and persisted on the book — revisits
+  // never hit the network again unless the user taps refresh.
+  const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  const loadDetails = async () => {
+    if (!book || loading) return;
+    const targetId = book.id;
+    const snapshot = book;
+    setLoading(true);
+    setLoadFailed(false);
+    try {
+      const info = await getOpenLibraryInfo(snapshot);
+      if (info) {
+        enrichBook(targetId, info);
+      } else {
+        setLoadFailed(true);
+      }
+    } catch {
+      setLoadFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (!ready) {
+    return (
+      <div className="flex min-h-dvh justify-center bg-cream-100">
+        <div className="flex w-full max-w-[430px] flex-col items-center justify-center gap-3 bg-cream-50 px-8 text-center sm:border-x sm:border-line">
+          <LoaderCircle className="h-6 w-6 animate-spin text-ink-400" strokeWidth={2} />
+          <p className="text-[13.5px] text-ink-600">Opening your library…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!book) {
+    return (
+      <div className="flex min-h-dvh justify-center bg-cream-100">
+        <div className="flex w-full max-w-[430px] flex-col items-center justify-center gap-3 bg-cream-50 px-8 text-center sm:border-x sm:border-line">
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-cream-100 text-ink-400">
+            <BookOpenText className="h-5 w-5" strokeWidth={1.7} />
+          </span>
+          <h1 className="font-serif-display text-[20px] font-semibold text-ink-900">
+            This book isn&apos;t on your shelf
+          </h1>
+          <p className="text-[13.5px] leading-relaxed text-ink-600">
+            The shelf mark you followed doesn&apos;t match anything in your ledger.
+          </p>
+          <Link
+            href="/library"
+            className="mt-2 rounded-full bg-forest-600 px-5 py-2.5 text-[13.5px] font-medium text-cream-50 transition-colors hover:bg-forest-700"
+          >
+            Back to My Library
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const details = book.details ?? null;
+  const coverUrl = book.coverUrl ?? null;
+  const isRemoteCover = !!coverUrl && /^https?:\/\//.test(coverUrl);
+  const pages = book.totalPages;
+  const pct =
+    book.status === "reading" && book.totalPages > 0
+      ? Math.round((book.currentPage / book.totalPages) * 100)
+      : null;
+  const description =
+    details?.description && details.description.length > 750
+      ? `${details.description.slice(0, 750).trimEnd()}…`
+      : (details?.description ?? null);
+
+  return (
+    <div className="flex min-h-dvh justify-center bg-cream-100">
+      <div className="relative min-h-dvh w-full max-w-[430px] bg-cream-50 pb-10 sm:border-x sm:border-line">
+        <main className="px-5 pt-6">
+          <div className="flex items-center justify-between">
+            <BackButton />
+            <button
+              aria-label="More options"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-ink-400 transition-colors hover:bg-cream-100 hover:text-ink-600"
+            >
+              <Ellipsis className="h-5 w-5" strokeWidth={2} />
+            </button>
+          </div>
+
+          <StatusEditor
+            book={book}
+            header={
+              <div className="mt-6 flex w-full flex-col items-center text-center">
+                {isRemoteCover ? (
+                  <div
+                    className="overflow-hidden rounded-[12px] border"
+                    style={{
+                      borderColor: "rgba(43,42,38,0.14)",
+                      boxShadow: "0 24px 48px -24px rgba(43,42,38,0.45)",
+                    }}
+                  >
+                    <Image
+                      src={coverUrl as string}
+                      alt={`Cover of ${book.title}`}
+                      width={152}
+                      height={216}
+                      className="h-[216px] w-[152px] object-cover"
+                      priority
+                    />
+                  </div>
+                ) : (
+                  <BookCover book={book} size="large" />
+                )}
+                {isRemoteCover ? (
+                  <p className="mt-2 text-[11px] text-ink-400">Cover via Open Library</p>
+                ) : loading ? (
+                  <p className="mt-2 text-[11px] text-ink-400">Looking up cover…</p>
+                ) : null}
+
+                <h1 className="font-serif-display mt-4 text-[24px] font-semibold leading-tight text-ink-900">
+                  {book.title}
+                </h1>
+                <p className="mt-1 text-[14px] text-ink-600">{book.author}</p>
+              </div>
+            }
+          >
+            <div className="flex w-full flex-col items-center text-center">
+              {details?.ratingAverage != null ? (
+                <div className="mt-3 flex flex-col items-center gap-1">
+                  <Stars average={details.ratingAverage} />
+                  <p className="text-[12.5px] tabular-nums text-ink-600">
+                    {details.ratingAverage.toFixed(1)}
+                    {details.ratingCount != null ? ` (${formatCount(details.ratingCount)} ratings)` : ""} · Open Library
+                  </p>
+                </div>
+              ) : null}
+
+              <dl className="mt-5 grid w-full grid-cols-3 gap-2">
+                {[
+                  { label: "Pages", value: `${pages}` },
+                  { label: "Published", value: book.publishYear ? `${book.publishYear}` : "—" },
+                  { label: "Added", value: book.addedAt },
+                ].map((s) => (
+                  <div
+                    key={s.label}
+                    className="rounded-2xl border border-line bg-card px-2 py-3"
+                  >
+                    <dt className="text-[11px] font-medium text-ink-400">{s.label}</dt>
+                    <dd className="font-serif-display mt-0.5 text-[15px] font-semibold tabular-nums text-ink-900">
+                      {s.value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+
+              {pct != null ? (
+                <div className="mt-3 w-full rounded-2xl border border-line bg-card px-4 py-3.5">
+                  <div className="flex items-center justify-between text-[12.5px]">
+                    <span className="font-medium text-ink-600">Reading progress</span>
+                    <span className="font-semibold tabular-nums text-ink-900">{pct}%</span>
+                  </div>
+                  <div className="mt-2 h-[6px] w-full overflow-hidden rounded-full bg-cream-200">
+                    <div
+                      className="h-full rounded-full bg-forest-600"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <p className="mt-1.5 text-left text-[12.5px] tabular-nums text-ink-600">
+                    {book.currentPage} <span className="text-ink-400">/ {book.totalPages} pages</span>
+                  </p>
+                </div>
+              ) : null}
+
+              <Link
+                href={`/book/${book.id}/session`}
+                className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-line bg-card text-[14.5px] font-medium text-ink-900 transition-colors hover:bg-cream-100"
+              >
+                <Timer className="h-[18px] w-[18px] text-forest-600" strokeWidth={1.9} />
+                Reading Session
+                <ChevronRight className="h-4 w-4 text-ink-400" strokeWidth={2} />
+              </Link>
+
+              <div className="mt-3 w-full rounded-2xl border border-line bg-card px-4 py-3.5 text-left">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-400">
+                  About this book
+                </p>
+                {description ? (
+                  <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-600">{description}</p>
+                ) : loading ? (
+                  <p className="mt-1.5 flex items-center gap-1.5 text-[13.5px] leading-relaxed text-ink-400" aria-live="polite">
+                    <LoaderCircle className="h-4 w-4 animate-spin" strokeWidth={2} />
+                    Loading details from Open Library…
+                  </p>
+                ) : details ? (
+                  <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-600">
+                    {book.title} by {book.author}
+                    {book.totalPages > 0 ? ` — ${book.totalPages} pages` : ""}. No description
+                    found on Open Library yet.
+                  </p>
+                ) : (
+                  <div className="mt-1.5">
+                    <p className="text-[13.5px] leading-relaxed text-ink-600">
+                      {loadFailed
+                        ? `Couldn't find this book on Open Library — check your connection and try again.`
+                        : `Pull the full entry — description, subjects and rating — from Open Library. It's saved to your shelf, so this loads just once.`}
+                    </p>
+                    <button
+                      onClick={loadDetails}
+                      className="mt-2.5 inline-flex h-10 items-center gap-1.5 rounded-full border border-line bg-cream-50 px-4 text-[13px] font-medium text-ink-900 transition-colors hover:bg-cream-100"
+                    >
+                      <ArrowUpRight className="h-4 w-4 text-forest-600" strokeWidth={2} />
+                      {loadFailed ? "Try again" : "Load book details"}
+                    </button>
+                  </div>
+                )}
+                {details?.workUrl ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <Link
+                      href={details.workUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-[12.5px] font-medium text-forest-600 hover:text-forest-700"
+                    >
+                      View full entry on Open Library
+                      <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2} />
+                    </Link>
+                    <button
+                      onClick={loadDetails}
+                      disabled={loading}
+                      className="inline-flex items-center gap-1 text-[12.5px] font-medium text-ink-400 transition-colors hover:text-ink-600 disabled:opacity-60"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} strokeWidth={2} />
+                      {loading ? "Refreshing…" : "Refresh"}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+
+              {details && details.subjects && details.subjects.length > 0 ? (
+                <div className="mt-3 flex w-full flex-wrap gap-1.5">
+                  {details.subjects.map((s) => (
+                    <span
+                      key={s}
+                      className="rounded-full border border-line bg-card px-3 py-1 text-[12px] text-ink-600"
+                    >
+                      {s}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </StatusEditor>
+        </main>
+      </div>
+    </div>
+  );
+}

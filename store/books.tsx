@@ -1,0 +1,515 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  books as sampleBooks,
+  type Book,
+  type BookStatus,
+  type ReadingSession,
+} from "@/data/books";
+import { dbInit } from "@/lib/db/client";
+import {
+  clearActiveSessionRow,
+  getActiveSessionRow,
+  insertBook,
+  insertSession,
+  listBooks,
+  listSessions,
+  setActiveSessionRow,
+  updateBookRow,
+} from "@/lib/db/repository";
+
+const STORAGE_KEY = "bookkeeper:books:v1";
+const SESSIONS_KEY = "bookkeeper:sessions:v1";
+const ACTIVE_KEY = "bookkeeper:active-session:v1";
+const DAY_MS = 86_400_000;
+
+/** A reading session currently in progress (at most one at a time). */
+export interface ActiveSession {
+  bookId: string;
+  startedAt: number; // epoch ms
+  startPage: number;
+}
+
+export interface NewBookInput {
+  title: string;
+  author: string;
+  status: BookStatus;
+  genre: string;
+  totalPages: number;
+  coverUrl?: string;
+  publishYear?: number | null;
+}
+
+export interface NewSessionInput {
+  fromPage: number;
+  toPage: number;
+  minutes: number;
+}
+
+/** Open Library enrichment persisted onto a book (mirrors OpenLibraryInfo). */
+export interface EnrichmentInfo {
+  workKey?: string | null;
+  workUrl?: string | null;
+  coverUrl?: string | null;
+  description?: string | null;
+  subjects?: string[];
+  firstPublishYear?: number | null;
+  medianPages?: number | null;
+  ratingAverage?: number | null;
+  ratingCount?: number | null;
+}
+
+interface BooksContextValue {
+  books: Book[];
+  sessions: ReadingSession[];
+  activeSession: ActiveSession | null;
+  /** False until the OPFS database has loaded (or failed over to memory). */
+  ready: boolean;
+  /** Set when the on-device DB is unavailable (e.g. second tab holds the lock). */
+  dbError: string | null;
+  addBook: (input: NewBookInput) => Promise<Book>;
+  updateBook: (id: string, patch: Partial<Book>) => Promise<void>;
+  /** Persist Open Library enrichment onto a book (fills blanks only). */
+  enrichBook: (id: string, info: EnrichmentInfo) => Promise<void>;
+  getBook: (id: string) => Book | undefined;
+  addSession: (bookId: string, input: NewSessionInput) => Promise<ReadingSession>;
+  getSessions: (bookId: string) => ReadingSession[];
+  startSession: (bookId: string, startPage: number) => Promise<void>;
+  endActiveSession: () => Promise<void>;
+}
+
+const BooksContext = createContext<BooksContextValue | null>(null);
+
+const AUTO_COVERS: Book["cover"][] = [
+  { bg: "#eef2e8", band: "#435c46", ink: "#2b2a26", sub: "#6b675e", motif: "columns" },
+  { bg: "#fdf3e3", band: "#9c6644", ink: "#3a2f22", sub: "#8a7a5c", motif: "sun" },
+  { bg: "#e9eefb", band: "#4a5f8a", ink: "#26304a", sub: "#6b7a99", motif: "waves" },
+  { bg: "#f6e8e8", band: "#9a5b5b", ink: "#3a2626", sub: "#8c6f6a", motif: "arch" },
+  { bg: "#e5ddd0", band: "#6b675e", ink: "#2b2a26", sub: "#6b675e", motif: "grid" },
+  { bg: "#dde5d3", band: "#4f6b56", ink: "#263026", sub: "#6b7565", motif: "orbit" },
+];
+
+const AUTO_MOTIFS: Book["cover"]["motif"][] = ["columns", "sun", "waves", "arch", "grid", "orbit"];
+
+/** Palette preview for the Add Book screen (same assignment as `addBook`). */
+export function previewCoverFor(title: string, author: string): Book["cover"] {
+  const palette = AUTO_COVERS[(title.length + author.length) % AUTO_COVERS.length];
+  return {
+    ...palette,
+    motif: AUTO_MOTIFS[title.length % AUTO_MOTIFS.length],
+    smallCapsTop: (author.trim() || "Unknown").slice(0, 24),
+  };
+}
+
+function newId(): string {
+  try {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+  } catch {
+    // fall through to timestamp fallback
+  }
+  return `id-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`;
+}
+
+function isValidStored(value: unknown): value is Book[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (b) =>
+        typeof b === "object" &&
+        b !== null &&
+        typeof (b as Book).id === "string" &&
+        typeof (b as Book).title === "string",
+    )
+  );
+}
+
+function isValidActiveSession(value: unknown): value is ActiveSession {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as ActiveSession).bookId === "string" &&
+    typeof (value as ActiveSession).startedAt === "number" &&
+    typeof (value as ActiveSession).startPage === "number"
+  );
+}
+
+function isValidStoredSessions(value: unknown): value is ReadingSession[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (s) =>
+        typeof s === "object" &&
+        s !== null &&
+        typeof (s as ReadingSession).id === "string" &&
+        typeof (s as ReadingSession).bookId === "string" &&
+        typeof (s as ReadingSession).toPage === "number",
+    )
+  );
+}
+
+/** Sample history so the session screen feels alive on first run. */
+function seedSessions(): ReadingSession[] {
+  const now = Date.now();
+  return [
+    { id: "seed-ds-1", bookId: "daily-stoic", fromPage: 180, toPage: 204, pages: 24, minutes: 15, createdAt: now - DAY_MS },
+    { id: "seed-ds-2", bookId: "daily-stoic", fromPage: 155, toPage: 180, pages: 25, minutes: 20, createdAt: now - 2 * DAY_MS },
+    { id: "seed-ds-3", bookId: "daily-stoic", fromPage: 120, toPage: 155, pages: 35, minutes: 28, createdAt: now - 5 * DAY_MS },
+    { id: "seed-klara-1", bookId: "klara", fromPage: 60, toPage: 87, pages: 27, minutes: 22, createdAt: now - DAY_MS },
+  ];
+}
+
+function readLocalStorageBackup(): {
+  books: Book[] | null;
+  sessions: ReadingSession[];
+  active: ActiveSession | null;
+} {
+  let books: Book[] | null = null;
+  let sessions: ReadingSession[] = [];
+  let active: ActiveSession | null = null;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (isValidStored(parsed) && parsed.length > 0) books = parsed;
+    }
+    const rawSessions = window.localStorage.getItem(SESSIONS_KEY);
+    if (rawSessions) {
+      const parsed: unknown = JSON.parse(rawSessions);
+      if (isValidStoredSessions(parsed)) sessions = parsed;
+    }
+    const rawActive = window.localStorage.getItem(ACTIVE_KEY);
+    if (rawActive) {
+      const parsedActive: unknown = JSON.parse(rawActive);
+      if (isValidActiveSession(parsedActive)) active = parsedActive;
+    }
+  } catch {
+    // Corrupt storage — caller falls back to sample data.
+  }
+  return { books, sessions, active };
+}
+
+function clearLocalStorageBackup(): void {
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(SESSIONS_KEY);
+    window.localStorage.removeItem(ACTIVE_KEY);
+  } catch {
+    // Backup keys are best-effort; the DB is the source of truth now.
+  }
+}
+
+export function BooksProvider({ children }: { children: ReactNode }) {
+  const [books, setBooks] = useState<Book[]>([]);
+  const [sessions, setSessions] = useState<ReadingSession[]>([]);
+  const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
+  const [ready, setReady] = useState(false);
+  const [dbError, setDbError] = useState<string | null>(null);
+  // False when the worker is unavailable (second-tab lock, crash): the
+  // ledger keeps working in memory and writes skip persistence.
+  const dbAvailable = useRef(true);
+
+  // Load the OPFS ledger after mount (avoids SSR hydration mismatch).
+  // First launch with an empty DB imports the localStorage ledger (or the
+  // sample shelf for brand-new installs), then clears the backup keys.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        await dbInit();
+        const [storedBooks, storedSessions, storedActive] = await Promise.all([
+          listBooks(),
+          listSessions(),
+          getActiveSessionRow(),
+        ]);
+        if (cancelled) return;
+        if (storedBooks.length === 0) {
+          const backup = readLocalStorageBackup();
+          const initialBooks = backup.books ?? sampleBooks;
+          // Keep seed history only for the sample shelf; an imported
+          // ledger brings its own sessions (possibly none).
+          const initialSessions = backup.books ? backup.sessions : seedSessions();
+          const initialActive = backup.books ? backup.active : null;
+          for (const b of initialBooks) {
+            try {
+              await insertBook(b);
+            } catch {
+              // Duplicate id from a raced import — the row is already there.
+            }
+          }
+          for (const s of initialSessions) {
+            try {
+              await insertSession(s);
+            } catch {
+              // Orphan/duplicate seed — history is non-critical.
+            }
+          }
+          if (initialActive) {
+            try {
+              await setActiveSessionRow(initialActive);
+            } catch {
+              // Non-critical.
+            }
+          }
+          clearLocalStorageBackup();
+          if (!cancelled) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect
+            setBooks(initialBooks);
+            setSessions(initialSessions);
+            setActiveSession(initialActive);
+          }
+        } else {
+          if (!cancelled) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect
+            setBooks(storedBooks);
+            setSessions(storedSessions);
+            setActiveSession(storedActive);
+          }
+        }
+      } catch (e) {
+        // OPFS unavailable (second tab holds the sahpool lock, private mode,
+        // worker crash): run in memory so the app stays usable.
+        if (!cancelled) {
+          dbAvailable.current = false;
+          // eslint-disable-next-line react-hooks/set-state-in-effect
+          setDbError(
+            e instanceof Error ? e.message : "The on-device library is unavailable.",
+          );
+          setBooks(sampleBooks);
+          setSessions(seedSessions());
+          setActiveSession(null);
+        }
+      } finally {
+        if (!cancelled) setReady(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const addBook = useCallback(async (input: NewBookInput): Promise<Book> => {
+    const title = input.title.trim();
+    const palette = AUTO_COVERS[(title.length + input.author.length) % AUTO_COVERS.length];
+    const book: Book = {
+      id: newId(),
+      title,
+      author: input.author.trim() || "Unknown",
+      status: input.status,
+      genre: input.genre || "Fiction",
+      totalPages: Math.max(0, Math.floor(input.totalPages) || 0),
+      currentPage:
+        input.status === "read" ? Math.max(0, Math.floor(input.totalPages) || 0) : 0,
+      addedAt: "Just now",
+      addedOrder: Date.now(),
+      finishedMonth:
+        input.status === "read" ? new Date().getMonth() : undefined,
+      coverUrl: input.coverUrl,
+      publishYear: input.publishYear ?? null,
+      cover: {
+        ...palette,
+        motif: AUTO_MOTIFS[title.length % AUTO_MOTIFS.length],
+        smallCapsTop: (input.author.trim() || "Unknown").slice(0, 24),
+      },
+    };
+    setBooks((prev) => [...prev, book]);
+    if (dbAvailable.current) {
+      try {
+        await insertBook(book);
+      } catch {
+        // State already updated; a reload re-reads the DB.
+      }
+    }
+    return book;
+  }, []);
+
+  const updateBook = useCallback(
+    async (id: string, patch: Partial<Book>) => {
+      const current = books.find((b) => b.id === id);
+      const merged = current ? { ...current, ...patch } : null;
+      setBooks((prev) => prev.map((b) => (b.id === id ? { ...b, ...patch } : b)));
+      if (merged && dbAvailable.current) {
+        try {
+          await updateBookRow(merged);
+        } catch {
+          // Optimistic state stands; DB reconciles on next load.
+        }
+      }
+    },
+    [books],
+  );
+
+  const enrichBook = useCallback(
+    async (id: string, info: EnrichmentInfo) => {
+      const current = books.find((b) => b.id === id);
+      if (!current) return;
+      const pages = typeof info.medianPages === "number" && info.medianPages > 0 ? info.medianPages : null;
+      const merged: Book = {
+        ...current,
+        // Fill blanks only — never overwrite what the user already has.
+        totalPages: current.totalPages > 0 ? current.totalPages : (pages ?? current.totalPages),
+        currentPage:
+          current.status === "read" && current.totalPages === 0 && pages
+            ? pages
+            : current.currentPage,
+        coverUrl: current.coverUrl ?? info.coverUrl ?? current.coverUrl,
+        publishYear: current.publishYear ?? info.firstPublishYear ?? null,
+        details: {
+          workKey: info.workKey ?? null,
+          workUrl: info.workUrl ?? null,
+          description: info.description ?? null,
+          subjects: (info.subjects ?? []).slice(0, 10),
+          ratingAverage: info.ratingAverage ?? null,
+          ratingCount: info.ratingCount ?? null,
+          fetchedAt: Date.now(),
+        },
+      };
+      setBooks((prev) => prev.map((b) => (b.id === id ? merged : b)));
+      if (dbAvailable.current) {
+        try {
+          await updateBookRow(merged);
+        } catch {
+          // Optimistic state stands.
+        }
+      }
+    },
+    [books],
+  );
+
+  const getBook = useCallback(
+    (id: string) => books.find((b) => b.id === id),
+    [books],
+  );
+
+  const addSession = useCallback(
+    async (bookId: string, input: NewSessionInput): Promise<ReadingSession> => {
+      const session: ReadingSession = {
+        id: newId(),
+        bookId,
+        fromPage: input.fromPage,
+        toPage: input.toPage,
+        pages: Math.max(0, input.toPage - input.fromPage),
+        minutes: Math.max(1, Math.round(input.minutes)),
+        createdAt: Date.now(),
+      };
+      const current = books.find((b) => b.id === bookId);
+      const merged =
+        current == null
+          ? null
+          : (() => {
+              const finished = current.totalPages > 0 && input.toPage >= current.totalPages;
+              return {
+                ...current,
+                currentPage: input.toPage,
+                status: finished ? "read" : current.status === "read" ? "read" : "reading",
+                finishedMonth: finished
+                  ? (current.finishedMonth ?? new Date().getMonth())
+                  : current.finishedMonth,
+              } as Book;
+            })();
+      setSessions((prev) => [session, ...prev]);
+      if (merged) {
+        setBooks((prev) => prev.map((b) => (b.id === bookId ? merged : b)));
+      }
+      if (dbAvailable.current) {
+        try {
+          await insertSession(session);
+        } catch {
+          // History is append-only; state stands.
+        }
+        if (merged) {
+          try {
+            await updateBookRow(merged);
+          } catch {
+            // State stands.
+          }
+        }
+      }
+      return session;
+    },
+    [books],
+  );
+
+  const getSessions = useCallback(
+    (bookId: string) =>
+      sessions
+        .filter((s) => s.bookId === bookId)
+        .sort((a, b) => b.createdAt - a.createdAt),
+    [sessions],
+  );
+
+  const startSession = useCallback(async (bookId: string, startPage: number) => {
+    const next = { bookId, startedAt: Date.now(), startPage };
+    setActiveSession(next);
+    if (dbAvailable.current) {
+      try {
+        await setActiveSessionRow(next);
+      } catch {
+        // In-memory session still works.
+      }
+    }
+  }, []);
+
+  const endActiveSession = useCallback(async () => {
+    setActiveSession(null);
+    if (dbAvailable.current) {
+      try {
+        await clearActiveSessionRow();
+      } catch {
+        // State stands.
+      }
+    }
+  }, []);
+
+  const value = useMemo(
+    () => ({
+      books,
+      sessions,
+      activeSession,
+      ready,
+      dbError,
+      addBook,
+      updateBook,
+      enrichBook,
+      getBook,
+      addSession,
+      getSessions,
+      startSession,
+      endActiveSession,
+    }),
+    [
+      books,
+      sessions,
+      activeSession,
+      ready,
+      dbError,
+      addBook,
+      updateBook,
+      enrichBook,
+      getBook,
+      addSession,
+      getSessions,
+      startSession,
+      endActiveSession,
+    ],
+  );
+
+  return <BooksContext.Provider value={value}>{children}</BooksContext.Provider>;
+}
+
+export function useBooks(): BooksContextValue {
+  const ctx = useContext(BooksContext);
+  if (!ctx) throw new Error("useBooks must be used within BooksProvider");
+  return ctx;
+}

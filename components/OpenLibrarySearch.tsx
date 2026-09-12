@@ -1,0 +1,149 @@
+"use client";
+
+import { useRef, useState } from "react";
+import Image from "next/image";
+import { BookOpenText, LoaderCircle, Search, X } from "lucide-react";
+import { searchLibraryBooks, type OpenLibrarySearchHit } from "@/lib/openlibrary";
+
+function HitCover({ hit }: { hit: OpenLibrarySearchHit }) {
+  if (!hit.coverUrl) {
+    return (
+      <span className="flex h-[64px] w-[46px] shrink-0 items-center justify-center rounded-[7px] border border-line bg-cream-100 text-ink-400">
+        <BookOpenText className="h-4 w-4" strokeWidth={1.7} />
+      </span>
+    );
+  }
+  return (
+    <span className="block h-[64px] w-[46px] shrink-0 overflow-hidden rounded-[7px] border border-line bg-cream-100">
+      <Image
+        src={hit.coverUrl}
+        alt=""
+        width={46}
+        height={64}
+        className="h-full w-full object-cover"
+        loading="lazy"
+      />
+    </span>
+  );
+}
+
+export default function OpenLibrarySearch({
+  onSelect,
+}: {
+  onSelect: (hit: OpenLibrarySearchHit) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<OpenLibrarySearchHit[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Debounced search runs from the change handler (not an effect), so state
+  // updates happen in event/async callbacks only.
+  const handleQueryChange = (value: string) => {
+    setQuery(value);
+    if (timer.current) clearTimeout(timer.current);
+    const q = value.trim();
+    if (q.length < 3) {
+      setHits([]);
+      setSearching(false);
+      setFailed(false);
+      setOpen(false);
+      return;
+    }
+    setSearching(true);
+    setFailed(false);
+    timer.current = setTimeout(async () => {
+      try {
+        const results = await searchLibraryBooks(q);
+        setHits(results);
+        setOpen(true);
+      } catch {
+        setHits([]);
+        setFailed(true);
+        setOpen(true);
+      } finally {
+        setSearching(false);
+      }
+    }, 450);
+  };
+
+  return (
+    <div className="relative">
+      <div className="flex items-center gap-2 rounded-full border border-line bg-card px-4 py-2.5">
+        <Search className="h-4 w-4 shrink-0 text-ink-400" strokeWidth={2} />
+        <input
+          value={query}
+          onChange={(e) => handleQueryChange(e.target.value)}
+          onFocus={() => {
+            if (hits.length > 0 || failed) setOpen(true);
+          }}
+          placeholder="Search by title, author or ISBN…"
+          aria-label="Search Open Library by title, author or ISBN"
+          autoComplete="off"
+          className="w-full bg-transparent text-[14px] text-ink-900 outline-none placeholder:text-ink-400"
+        />
+        {searching ? (
+          <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-ink-400" strokeWidth={2} />
+        ) : query ? (
+          <button
+            aria-label="Clear search"
+            onClick={() => {
+              setQuery("");
+              setHits([]);
+              setOpen(false);
+            }}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-ink-400 hover:bg-cream-100 hover:text-ink-600"
+          >
+            <X className="h-3.5 w-3.5" strokeWidth={2} />
+          </button>
+        ) : null}
+      </div>
+
+      {open ? (
+        <div
+          className="absolute inset-x-0 top-full z-10 mt-2 overflow-hidden rounded-2xl border border-line bg-card"
+          style={{ boxShadow: "0 20px 44px -20px rgba(43,42,38,0.4)" }}
+        >
+          {hits.length > 0 ? (
+            <ul className="max-h-72 divide-y divide-cream-200 overflow-y-auto">
+              {hits.map((hit) => (
+                <li key={hit.key}>
+                  <button
+                    onClick={() => {
+                      onSelect(hit);
+                      setOpen(false);
+                      setQuery("");
+                      setHits([]);
+                    }}
+                    className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-cream-100/70"
+                  >
+                    <HitCover hit={hit} />
+                    <span className="min-w-0 flex-1">
+                      <span className="font-serif-display block truncate text-[14.5px] font-semibold text-ink-900">
+                        {hit.title}
+                      </span>
+                      <span className="block truncate text-[12.5px] text-ink-600">
+                        {hit.author}
+                        {hit.firstPublishYear ? ` · ${hit.firstPublishYear}` : ""}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="px-4 py-4 text-center text-[13px] text-ink-600">
+              {searching
+                ? "Searching Open Library…"
+                : failed
+                  ? "Couldn't reach Open Library — check your connection or add manually below."
+                  : `No matches for “${query.trim()}” — try another spelling or add manually below.`}
+            </p>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
