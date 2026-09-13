@@ -8,7 +8,6 @@ import {
   Check,
   ChevronRight,
   CirclePlay,
-  Ellipsis,
   Leaf,
   OctagonX,
   Timer,
@@ -108,12 +107,7 @@ export default function ReadingSessionPage() {
             <h1 className="font-serif-display flex-1 text-center text-[20px] font-semibold text-ink-900">
               Reading Session
             </h1>
-            <button
-              aria-label="More options"
-              className="flex h-10 w-10 items-center justify-center rounded-full text-ink-400 transition-colors hover:bg-cream-100 hover:text-ink-600"
-            >
-              <Ellipsis className="h-5 w-5" strokeWidth={2} />
-            </button>
+            <span className="w-10" aria-hidden />
           </div>
 
           {/* Book header */}
@@ -175,7 +169,7 @@ export default function ReadingSessionPage() {
           ) : mine ? (
             <section
               aria-label="Session in progress"
-              className="mt-3 rounded-3xl border border-forest-600/25 bg-[#eef2e8] px-4 py-4"
+              className="mt-3 rounded-3xl border border-forest-600/25 bg-[#eef2e8] px-4 py-4 dark:bg-[#242e27]"
             >
               <h3 className="font-serif-display flex items-center gap-2 text-[16px] font-semibold text-ink-900">
                 <span className="relative flex h-2.5 w-2.5" aria-hidden>
@@ -305,16 +299,16 @@ export default function ReadingSessionPage() {
           </section>
 
           <figure
-            className="mt-5 flex items-center gap-3 rounded-3xl bg-[#eef2e8] px-5 py-4"
+            className="mt-5 flex items-center gap-3 rounded-3xl bg-[#eef2e8] px-5 py-4 dark:bg-[#242e27]"
             aria-label="Reading quote"
           >
-            <span aria-hidden className="font-serif-display text-[34px] font-semibold leading-none text-forest-600">
+            <span aria-hidden className="font-serif-display text-[34px] font-semibold leading-none text-forest-600 dark:text-[#9db8a1]">
               “
             </span>
             <blockquote className="font-serif-display flex-1 text-[15px] italic leading-relaxed text-ink-900">
               {quoteFor(book.id)}
             </blockquote>
-            <Leaf aria-hidden className="h-8 w-8 shrink-0 text-forest-500" strokeWidth={1.2} />
+            <Leaf aria-hidden className="h-8 w-8 shrink-0 text-forest-500 dark:text-[#9db8a1]" strokeWidth={1.2} />
           </figure>
         </main>
       </div>

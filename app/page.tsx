@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import BottomNav from "@/components/BottomNav";
 import BookListRow from "@/components/BookListRow";
 import CurrentlyReadingCard from "@/components/CurrentlyReadingCard";
@@ -56,30 +57,42 @@ export default function Home() {
             <div id="want-to-read">
               <SectionHeader title="Want to Read" action="See all" href="/library?status=want-to-read" />
             </div>
-            <div className="rounded-3xl border border-line bg-card px-4 py-2" style={{ boxShadow: "0 12px 32px -24px rgba(43,42,38,0.3)" }}>
-              <ul>
-                {wantToRead.map((b) => (
-                  <BookListRow key={b.id} book={b} />
-                ))}
-              </ul>
-            </div>
+            {wantToRead.length > 0 ? (
+              <div className="rounded-3xl border border-line bg-card px-4 py-2" style={{ boxShadow: "0 12px 32px -24px rgba(43,42,38,0.3)" }}>
+                <ul>
+                  {wantToRead.map((b) => (
+                    <BookListRow key={b.id} book={b} />
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="rounded-3xl border border-dashed border-line bg-card p-5 text-center text-[13px] text-ink-600">
+                Your shelf is empty —{" "}
+                <Link href="/add" className="font-medium text-forest-600 hover:text-forest-700">
+                  add your first book
+                </Link>
+                .
+              </p>
+            )}
           </section>
 
-          <section aria-labelledby="recently-added" className="mt-7">
-            <div id="recently-added">
-              <SectionHeader title="Recently Added" action="See all" href="/library" />
-            </div>
-            <div className="rounded-3xl border border-line bg-card px-4 py-2" style={{ boxShadow: "0 12px 32px -24px rgba(43,42,38,0.3)" }}>
-              <ul>
-                {recentlyAdded.map((b) => (
-                  <BookListRow key={b.id} book={b} showStatus />
-                ))}
-              </ul>
-            </div>
+          {recentlyAdded.length > 0 ? (
+            <section aria-labelledby="recently-added" className="mt-7">
+              <div id="recently-added">
+                <SectionHeader title="Recently Added" action="See all" href="/library" />
+              </div>
+              <div className="rounded-3xl border border-line bg-card px-4 py-2" style={{ boxShadow: "0 12px 32px -24px rgba(43,42,38,0.3)" }}>
+                <ul>
+                  {recentlyAdded.map((b) => (
+                    <BookListRow key={b.id} book={b} showStatus />
+                  ))}
+                </ul>
+              </div>
+            </section>
+          ) : null}
             <p className="mt-4 text-center font-serif-display text-[13px] italic text-ink-400">
               “You do not rise to the level of your goals. You fall to the level of your systems.”
             </p>
-          </section>
         </main>
 
         <BottomNav active="home" />

@@ -84,3 +84,24 @@ export async function dbQuery<T extends SqlRow = SqlRow>(
 export async function dbExec(sql: string, bind?: SqlBind): Promise<void> {
   await send("exec", { sql, bind });
 }
+
+/**
+ * Ask the worker to close the DB, then terminate it and forget it, so the
+ * OPFS lock is released. The next dbInit() boots a brand-new worker.
+ */
+export async function dbClose(): Promise<void> {
+  if (!worker) return;
+  try {
+    await send("close");
+  } catch {
+    // Worker already gone — terminate below regardless.
+  } finally {
+    try {
+      worker.terminate();
+    } catch {
+      // Ignore — a dead worker holds no lock.
+    }
+    worker = null;
+    failAllPending(new Error("Database connection closed."));
+  }
+}

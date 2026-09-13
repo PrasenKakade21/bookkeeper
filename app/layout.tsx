@@ -3,6 +3,9 @@ import { Fraunces, Inter } from "next/font/google";
 import { SerwistProvider } from "@serwist/turbopack/react";
 import "./globals.css";
 import { BooksProvider } from "@/store/books";
+import { ThemeProvider } from "@/components/ThemeProvider";
+import { THEME_BOOT_SCRIPT } from "@/lib/theme";
+import OnboardingGate from "@/components/OnboardingGate";
 
 const serif = Fraunces({
   variable: "--font-serif",
@@ -42,9 +45,17 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${serif.variable} ${sans.variable} h-full antialiased`}>
+      <head>
+        {/* Apply the saved theme before first paint (no flash). */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+      </head>
       <body className="min-h-full bg-cream-50 font-sans text-ink-900">
         <SerwistProvider swUrl="/serwist/sw.js">
-          <BooksProvider>{children}</BooksProvider>
+          <ThemeProvider>
+            <BooksProvider>
+              <OnboardingGate>{children}</OnboardingGate>
+            </BooksProvider>
+          </ThemeProvider>
         </SerwistProvider>
       </body>
     </html>

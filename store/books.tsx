@@ -10,12 +10,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import {
-  books as sampleBooks,
-  type Book,
-  type BookStatus,
-  type ReadingSession,
-} from "@/data/books";
+import type { Book, BookStatus, Ownership, ReadingSession } from "@/data/books";
+import { normalizeBookAxes } from "@/data/books";
+import { authClient } from "@/lib/auth-client";
 import { dbInit } from "@/lib/db/client";
 import {
   clearActiveSessionRow,
@@ -25,13 +22,13 @@ import {
   listBooks,
   listSessions,
   setActiveSessionRow,
+  softDeleteBook,
   updateBookRow,
 } from "@/lib/db/repository";
 
 const STORAGE_KEY = "bookkeeper:books:v1";
 const SESSIONS_KEY = "bookkeeper:sessions:v1";
 const ACTIVE_KEY = "bookkeeper:active-session:v1";
-const DAY_MS = 86_400_000;
 
 /** A reading session currently in progress (at most one at a time). */
 export interface ActiveSession {
@@ -44,6 +41,7 @@ export interface NewBookInput {
   title: string;
   author: string;
   status: BookStatus;
+  ownership?: Ownership;
   genre: string;
   totalPages: number;
   coverUrl?: string;
@@ -69,6 +67,14 @@ export interface EnrichmentInfo {
   ratingCount?: number | null;
 }
 
+/** How the provider first populated the library on this run. */
+export type LibrarySource =
+  | "existing" // rows already in SQLite — a returning user
+  | "imported" // migrated from the legacy localStorage ledger
+  | "fresh" // brand-new install, empty shelf
+  | "memory" // OPFS unavailable, in-memory fallback
+  | null; // not loaded yet
+
 interface BooksContextValue {
   books: Book[];
   sessions: ReadingSession[];
@@ -77,8 +83,12 @@ interface BooksContextValue {
   ready: boolean;
   /** Set when the on-device DB is unavailable (e.g. second tab holds the lock). */
   dbError: string | null;
+  /** How this run's library was first populated (null until ready). */
+  dataSource: LibrarySource;
   addBook: (input: NewBookInput) => Promise<Book>;
   updateBook: (id: string, patch: Partial<Book>) => Promise<void>;
+  /** Permanently delete a book and its sessions (local + cloud). */
+  deleteBook: (id: string) => Promise<void>;
   /** Persist Open Library enrichment onto a book (fills blanks only). */
   enrichBook: (id: string, info: EnrichmentInfo) => Promise<void>;
   getBook: (id: string) => Book | undefined;
@@ -137,6 +147,24 @@ function isValidStored(value: unknown): value is Book[] {
   );
 }
 
+/**
+ * Fold legacy single-status backups (pre ownership-axis) into the two axes
+ * so an old localStorage import never resurrects "want-to-buy" as a
+ * reading status.
+ */
+function normalizeLegacyBooks(list: Book[]): Book[] {
+  return list.map((b) => {
+    const axes = normalizeBookAxes(
+      (b as { status?: unknown }).status,
+      (b as { ownership?: unknown }).ownership,
+    );
+    const next: Book = { ...b, status: axes.status };
+    if (axes.ownership) next.ownership = axes.ownership;
+    else delete next.ownership;
+    return next;
+  });
+}
+
 function isValidActiveSession(value: unknown): value is ActiveSession {
   return (
     typeof value === "object" &&
@@ -159,17 +187,6 @@ function isValidStoredSessions(value: unknown): value is ReadingSession[] {
         typeof (s as ReadingSession).toPage === "number",
     )
   );
-}
-
-/** Sample history so the session screen feels alive on first run. */
-function seedSessions(): ReadingSession[] {
-  const now = Date.now();
-  return [
-    { id: "seed-ds-1", bookId: "daily-stoic", fromPage: 180, toPage: 204, pages: 24, minutes: 15, createdAt: now - DAY_MS },
-    { id: "seed-ds-2", bookId: "daily-stoic", fromPage: 155, toPage: 180, pages: 25, minutes: 20, createdAt: now - 2 * DAY_MS },
-    { id: "seed-ds-3", bookId: "daily-stoic", fromPage: 120, toPage: 155, pages: 35, minutes: 28, createdAt: now - 5 * DAY_MS },
-    { id: "seed-klara-1", bookId: "klara", fromPage: 60, toPage: 87, pages: 27, minutes: 22, createdAt: now - DAY_MS },
-  ];
 }
 
 function readLocalStorageBackup(): {
@@ -218,13 +235,14 @@ export function BooksProvider({ children }: { children: ReactNode }) {
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
   const [ready, setReady] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
+  const [dataSource, setDataSource] = useState<LibrarySource>(null);
   // False when the worker is unavailable (second-tab lock, crash): the
   // ledger keeps working in memory and writes skip persistence.
   const dbAvailable = useRef(true);
 
   // Load the OPFS ledger after mount (avoids SSR hydration mismatch).
-  // First launch with an empty DB imports the localStorage ledger (or the
-  // sample shelf for brand-new installs), then clears the backup keys.
+  // First launch with an empty DB imports the legacy localStorage ledger
+  // (brand-new installs simply start with an empty shelf).
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -238,10 +256,10 @@ export function BooksProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         if (storedBooks.length === 0) {
           const backup = readLocalStorageBackup();
-          const initialBooks = backup.books ?? sampleBooks;
-          // Keep seed history only for the sample shelf; an imported
-          // ledger brings its own sessions (possibly none).
-          const initialSessions = backup.books ? backup.sessions : seedSessions();
+          const initialBooks = normalizeLegacyBooks(backup.books ?? []);
+          // An imported ledger brings its own sessions (possibly none);
+          // a fresh install starts empty.
+          const initialSessions = backup.books ? backup.sessions : [];
           const initialActive = backup.books ? backup.active : null;
           for (const b of initialBooks) {
             try {
@@ -266,14 +284,18 @@ export function BooksProvider({ children }: { children: ReactNode }) {
           }
           clearLocalStorageBackup();
           if (!cancelled) {
-            // eslint-disable-next-line react-hooks/set-state-in-effect
+             
+            setDataSource(backup.books ? "imported" : "fresh");
+             
             setBooks(initialBooks);
             setSessions(initialSessions);
             setActiveSession(initialActive);
           }
         } else {
           if (!cancelled) {
-            // eslint-disable-next-line react-hooks/set-state-in-effect
+             
+            setDataSource("existing");
+             
             setBooks(storedBooks);
             setSessions(storedSessions);
             setActiveSession(storedActive);
@@ -284,12 +306,14 @@ export function BooksProvider({ children }: { children: ReactNode }) {
         // worker crash): run in memory so the app stays usable.
         if (!cancelled) {
           dbAvailable.current = false;
-          // eslint-disable-next-line react-hooks/set-state-in-effect
+           
+          setDataSource("memory");
+           
           setDbError(
             e instanceof Error ? e.message : "The on-device library is unavailable.",
           );
-          setBooks(sampleBooks);
-          setSessions(seedSessions());
+          setBooks([]);
+          setSessions([]);
           setActiveSession(null);
         }
       } finally {
@@ -309,6 +333,7 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       title,
       author: input.author.trim() || "Unknown",
       status: input.status,
+      ownership: input.ownership,
       genre: input.genre || "Fiction",
       totalPages: Math.max(0, Math.floor(input.totalPages) || 0),
       currentPage:
@@ -351,6 +376,30 @@ export function BooksProvider({ children }: { children: ReactNode }) {
     },
     [books],
   );
+
+  const deleteBook = useCallback(async (id: string) => {
+    // Optimistic: drop the book, its sessions, and a matching active timer.
+    setBooks((prev) => prev.filter((b) => b.id !== id));
+    setSessions((prev) => prev.filter((s) => s.bookId !== id));
+    setActiveSession((prev) => (prev?.bookId === id ? null : prev));
+    if (dbAvailable.current) {
+      try {
+        await softDeleteBook(id);
+      } catch {
+        // Optimistic state stands; the row reappears after reload.
+      }
+    }
+    // Best-effort immediate server delete when signed in — otherwise the
+    // tombstone propagates on the next sync.
+    try {
+      const s = await authClient.getSession();
+      if (s.data) {
+        await fetch(`/api/books/${encodeURIComponent(id)}`, { method: "DELETE" });
+      }
+    } catch {
+      // Tombstone sync covers it.
+    }
+  }, []);
 
   const enrichBook = useCallback(
     async (id: string, info: EnrichmentInfo) => {
@@ -497,8 +546,10 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       activeSession,
       ready,
       dbError,
+      dataSource,
       addBook,
       updateBook,
+      deleteBook,
       enrichBook,
       getBook,
       addSession,
@@ -515,6 +566,7 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       dbError,
       addBook,
       updateBook,
+      deleteBook,
       enrichBook,
       getBook,
       addSession,
@@ -522,6 +574,7 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       startSession,
       endActiveSession,
       refresh,
+      dataSource,
     ],
   );
 

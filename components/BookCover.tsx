@@ -1,4 +1,5 @@
 import type { Book } from "@/data/books";
+import CoverPhoto from "./CoverPhoto";
 
 function Motif({ motif, color }: { motif: Book["cover"]["motif"]; color: string }) {
   switch (motif) {
@@ -59,7 +60,7 @@ export default function BookCover({
   size = "row",
 }: {
   book: Book;
-  size?: "large" | "featured" | "row" | "mini";
+  size?: "large" | "featured" | "row" | "mini" | "fluid";
 }) {
   const dims =
     size === "large"
@@ -68,7 +69,9 @@ export default function BookCover({
         ? "h-[168px] w-[118px] rounded-[10px]"
         : size === "mini"
           ? "h-[52px] w-[38px] rounded-[6px]"
-          : "h-[64px] w-[46px] rounded-[7px]";
+          : size === "fluid"
+            ? "aspect-[46/64] w-full rounded-[8px]"
+            : "h-[64px] w-[46px] rounded-[7px]";
 
   const titleSize =
     size === "large"
@@ -109,6 +112,8 @@ export default function BookCover({
         </p>
       </div>
       <Motif motif={book.cover.motif} color={book.cover.band} />
+      {/* real cover photo from the on-device cache (nothing until ready) */}
+      <CoverPhoto coverUrl={book.coverUrl} />
     </div>
   );
 }

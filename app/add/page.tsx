@@ -8,8 +8,9 @@ import BackButton from "@/components/BackButton";
 import BarcodeScanner from "@/components/BarcodeScanner";
 import BookCover from "@/components/BookCover";
 import OpenLibrarySearch from "@/components/OpenLibrarySearch";
-import { STATUS_LABEL, type Book, type BookStatus } from "@/data/books";
+import { OWNERSHIP_LABEL, STATUS_LABEL, type Book, type BookStatus, type Ownership } from "@/data/books";
 import { lookupByIsbn, type OpenLibrarySearchHit } from "@/lib/openlibrary";
+import { ensureLocalCover } from "@/lib/covers";
 import { previewCoverFor, useBooks } from "@/store/books";
 
 const GENRES = [
@@ -27,7 +28,17 @@ const GENRES = [
   "Other",
 ];
 
-const STATUSES = Object.entries(STATUS_LABEL) as [BookStatus, string][];
+const READING_STATUSES: [BookStatus, string][] = [
+  ["want-to-read", STATUS_LABEL["want-to-read"]],
+  ["reading", STATUS_LABEL.reading],
+  ["read", STATUS_LABEL.read],
+];
+
+const OWNERSHIP_OPTIONS: [Ownership | "", string][] = [
+  ["", "Neither (borrowed, etc.)"],
+  ["owned", OWNERSHIP_LABEL.owned],
+  ["want-to-buy", OWNERSHIP_LABEL["want-to-buy"]],
+];
 
 function Field({
   label,
@@ -56,6 +67,7 @@ export default function AddBookPage() {
   const [pages, setPages] = useState("");
   const [genre, setGenre] = useState("Fiction");
   const [status, setStatus] = useState<BookStatus>("want-to-read");
+  const [ownership, setOwnership] = useState<Ownership | "">("");
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [sourceYear, setSourceYear] = useState<number | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -94,7 +106,19 @@ export default function AddBookPage() {
   const save = () => {
     if (!canSave) return;
     const totalPages = Math.max(0, parseInt(pages.replace(/[^0-9]/g, ""), 10) || 0);
-    addBook({ title, author, status, genre, totalPages, coverUrl: coverUrl ?? undefined, publishYear: sourceYear });
+    addBook({
+      title,
+      author,
+      status,
+      ownership: ownership === "" ? undefined : ownership,
+      genre,
+      totalPages,
+      coverUrl: coverUrl ?? undefined,
+      publishYear: sourceYear,
+    });
+    // Warm the on-device cover cache so the library shows the real cover
+    // immediately; the library would lazily fetch it on first render anyway.
+    if (coverUrl) void ensureLocalCover(coverUrl);
     router.push("/library");
   };
 
@@ -272,24 +296,44 @@ export default function AddBookPage() {
               </div>
             </div>
 
-            <Field label="Status">
-              <span className="relative block">
-                <Bookmark className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" strokeWidth={1.9} />
-                <select
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as BookStatus)}
-                  aria-label="Book status"
-                  className={`${inputCls} appearance-none pl-11 pr-10`}
-                >
-                  {STATUSES.map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" strokeWidth={2} />
-              </span>
-            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Reading">
+                <span className="relative block">
+                  <Bookmark className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" strokeWidth={1.9} />
+                  <select
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as BookStatus)}
+                    aria-label="Reading status"
+                    className={`${inputCls} appearance-none pl-11 pr-10`}
+                  >
+                    {READING_STATUSES.map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" strokeWidth={2} />
+                </span>
+              </Field>
+
+              <Field label="Ownership">
+                <span className="relative block">
+                  <select
+                    value={ownership}
+                    onChange={(e) => setOwnership(e.target.value as Ownership | "")}
+                    aria-label="Ownership"
+                    className={`${inputCls} appearance-none pr-10`}
+                  >
+                    {OWNERSHIP_OPTIONS.map(([key, label]) => (
+                      <option key={label} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" strokeWidth={2} />
+                </span>
+              </Field>
+            </div>
 
             {!canSave ? (
               <p className="flex items-center gap-1.5 text-[12.5px] text-ink-400">

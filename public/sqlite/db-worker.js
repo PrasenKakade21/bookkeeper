@@ -78,7 +78,35 @@ CREATE TABLE IF NOT EXISTS active_session (
 );
 `;
 
-const MIGRATIONS = [MIGRATION_V1];
+/** v2: ownership axis — a book can be Want to Read *and* Owned. */
+const MIGRATION_V2 = `
+ALTER TABLE books ADD COLUMN ownership TEXT;
+UPDATE books SET ownership = 'want-to-buy', status = 'want-to-read' WHERE status = 'want-to-buy';
+UPDATE books SET ownership = 'owned', status = 'want-to-read' WHERE status = 'already-bought';
+`;
+
+/** v3: loan tracking — who a lent/borrowed book is with, since when, due back. */
+const MIGRATION_V3 = `
+ALTER TABLE books ADD COLUMN loan_name TEXT;
+ALTER TABLE books ADD COLUMN loan_date INTEGER;
+ALTER TABLE books ADD COLUMN loan_return_by INTEGER;
+`;
+
+/**
+ * v4: local cover-image cache. Keyed by remote URL, stores the downloaded
+ * bytes as a data URL — refetchable any time from book.cover_url, so this
+ * table is deliberately never synced (each device fetches once, then reads
+ * locally instead of hitting the covers API on every render).
+ */
+const MIGRATION_V4 = `
+CREATE TABLE IF NOT EXISTS covers (
+  key TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+`;
+
+const MIGRATIONS = [MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4];
 
 let db = null;
 let readyPromise = null;

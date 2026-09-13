@@ -12,6 +12,12 @@ export interface SyncBook {
   title: string;
   author: string;
   status: string;
+  /** "owned" | "want-to-buy" | null (neither). Pre-v2 payloads omit it. */
+  ownership: string | null;
+  /** Loan tracking (lent/borrowed only); null when unset. */
+  loanName: string | null;
+  loanDate: number | null;
+  loanReturnBy: number | null;
   genre: string;
   totalPages: number;
   currentPage: number;

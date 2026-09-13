@@ -16,6 +16,12 @@ export const serverBooks = sqliteTable(
     title: text("title").notNull(),
     author: text("author").notNull().default(""),
     status: text("status").notNull().default("want-to-read"),
+    /** "owned" | "want-to-buy" | NULL (neither). Added post-baseline. */
+    ownership: text("ownership"),
+    /** Loan tracking for lent/borrowed books (v3). */
+    loanName: text("loan_name"),
+    loanDate: integer("loan_date"),
+    loanReturnBy: integer("loan_return_by"),
     genre: text("genre").notNull().default(""),
     totalPages: integer("total_pages").notNull().default(0),
     currentPage: integer("current_page").notNull().default(0),

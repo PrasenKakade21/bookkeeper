@@ -8,6 +8,7 @@
  */
 
 import type { Book, BookDetails, ReadingSession } from "@/data/books";
+import { hasLoan, normalizeBookAxes } from "@/data/books";
 import { dbExec, dbQuery } from "./client";
 import type { SyncBook, SyncSession } from "@/lib/sync/protocol";
 
@@ -87,11 +88,14 @@ function parseDetails(raw: unknown): BookDetails | null | undefined {
 }
 
 export function rowToBook(row: BookRow): Book {
-  return {
+  // Pre-v2 rows/columns: `status` may still hold "want-to-buy" /
+  // "already-bought" and `ownership` may be missing — fold both axes.
+  const axes = normalizeBookAxes(row.status, row.ownership);
+  const book: Book = {
     id: str(row.id),
     title: str(row.title),
     author: str(row.author),
-    status: row.status as Book["status"],
+    status: axes.status,
     genre: str(row.genre, "Fiction"),
     totalPages: num(row.total_pages),
     currentPage: num(row.current_page),
@@ -103,6 +107,17 @@ export function rowToBook(row: BookRow): Book {
     details: parseDetails(row.details),
     cover: parseCover(row.cover),
   };
+  if (axes.ownership) book.ownership = axes.ownership;
+  // Loan fields only apply to lent/borrowed; anything else is stale data.
+  if (hasLoan(book.ownership)) {
+    const name = optStr(row.loan_name)?.trim();
+    if (name) book.loanName = name;
+    const date = optNum(row.loan_date);
+    if (date != null) book.loanDate = date;
+    const due = optNum(row.loan_return_by);
+    if (due != null) book.loanReturnBy = due;
+  }
+  return book;
 }
 
 export function rowToSession(row: SessionRow): ReadingSession {
@@ -153,16 +168,18 @@ export async function getActiveSessionRow(): Promise<ActiveSessionRow | null> {
 export async function insertBook(book: Book): Promise<void> {
   const now = Date.now();
   await dbExec(
-    `INSERT INTO books (id, user_id, title, author, status, genre, total_pages,
+    `INSERT INTO books (id, user_id, title, author, status, ownership, genre, total_pages,
        current_page, added_at, added_order, finished_month, cover_url,
-       publish_year, details, cover, updated_at, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+       publish_year, details, cover, updated_at, deleted_at,
+       loan_name, loan_date, loan_return_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
     [
       book.id,
       USER_ID,
       book.title,
       book.author,
       book.status,
+      book.ownership ?? null,
       book.genre,
       book.totalPages,
       book.currentPage,
@@ -174,6 +191,9 @@ export async function insertBook(book: Book): Promise<void> {
       book.details ? JSON.stringify(book.details) : null,
       JSON.stringify(book.cover),
       now,
+      book.loanName ?? null,
+      book.loanDate ?? null,
+      book.loanReturnBy ?? null,
     ],
   );
 }
@@ -181,14 +201,16 @@ export async function insertBook(book: Book): Promise<void> {
 /** Persist a full-book update (merge happened in the caller). */
 export async function updateBookRow(book: Book): Promise<void> {
   await dbExec(
-    `UPDATE books SET title = ?, author = ?, status = ?, genre = ?,
+    `UPDATE books SET title = ?, author = ?, status = ?, ownership = ?, genre = ?,
        total_pages = ?, current_page = ?, added_at = ?, added_order = ?,
        finished_month = ?, cover_url = ?, publish_year = ?, details = ?,
-       cover = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
+       cover = ?, updated_at = ?, loan_name = ?, loan_date = ?,
+       loan_return_by = ? WHERE id = ? AND user_id = ?`,
     [
       book.title,
       book.author,
       book.status,
+      book.ownership ?? null,
       book.genre,
       book.totalPages,
       book.currentPage,
@@ -200,6 +222,9 @@ export async function updateBookRow(book: Book): Promise<void> {
       book.details ? JSON.stringify(book.details) : null,
       JSON.stringify(book.cover),
       Date.now(),
+      book.loanName ?? null,
+      book.loanDate ?? null,
+      book.loanReturnBy ?? null,
       book.id,
       USER_ID,
     ],
@@ -226,8 +251,7 @@ export async function insertSession(session: ReadingSession): Promise<void> {
   );
 }
 
-export async function setActiveSessionRow(s: ActiveSessionRow): Promise<void> {
-  await dbExec(
+export async function setActiveSessionRow(s: ActiveSessionRow): Promise<void> {  await dbExec(
     `INSERT OR REPLACE INTO active_session (user_id, book_id, started_at, start_page)
      VALUES (?, ?, ?, ?)`,
     [USER_ID, s.bookId, s.startedAt, s.startPage],
@@ -238,16 +262,45 @@ export async function clearActiveSessionRow(): Promise<void> {
   await dbExec(`DELETE FROM active_session WHERE user_id = ?`, [USER_ID]);
 }
 
+/**
+ * Soft-delete one book for the on-device profile: tombstones the book row
+ * and all of its reading sessions (fresh updated_at so the tombstones push
+ * on the next sync) and drops a matching in-progress session. Scoped to
+ * this profile's user_id so no other user's rows can be touched.
+ */
+export async function softDeleteBook(id: string): Promise<void> {
+  const now = Date.now();
+  await dbExec(
+    `UPDATE books SET deleted_at = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
+    [now, now, id, USER_ID],
+  );
+  await dbExec(
+    `UPDATE reading_sessions SET deleted_at = ?, updated_at = ? WHERE book_id = ? AND user_id = ?`,
+    [now, now, id, USER_ID],
+  );
+  await dbExec(`DELETE FROM active_session WHERE user_id = ? AND book_id = ?`, [
+    USER_ID,
+    id,
+  ]);
+}
+
 // ---------------------------------------------------------------------------
 // Sync: dirty reads + last-write-wins apply.
 // ---------------------------------------------------------------------------
 
 function rowToSyncBook(row: BookRow): SyncBook {
+  const axes = normalizeBookAxes(row.status, row.ownership);
+  const loan = hasLoan(axes.ownership);
   return {
     id: str(row.id),
     title: str(row.title),
     author: str(row.author),
-    status: str(row.status, "want-to-read"),
+    status: axes.status,
+    ownership: axes.ownership ?? null,
+    loanName: loan && typeof row.loan_name === "string" ? row.loan_name : null,
+    loanDate: loan && typeof row.loan_date === "number" ? row.loan_date : null,
+    loanReturnBy:
+      loan && typeof row.loan_return_by === "number" ? row.loan_return_by : null,
     genre: str(row.genre, ""),
     totalPages: num(row.total_pages),
     currentPage: num(row.current_page),
@@ -313,12 +366,17 @@ export async function getLocalSessionClocks(): Promise<Map<string, number>> {
 }
 
 function syncBookToColumns(b: SyncBook): (string | number | null)[] {
+  // Old payloads (and old server rows) may carry legacy statuses and no
+  // ownership — fold into the two axes before writing.
+  const axes = normalizeBookAxes(b.status, b.ownership);
+  const loan = hasLoan(axes.ownership);
   return [
     b.id,
     USER_ID,
     b.title,
     b.author,
-    b.status,
+    axes.status,
+    axes.ownership ?? null,
     b.genre,
     b.totalPages,
     b.currentPage,
@@ -331,6 +389,9 @@ function syncBookToColumns(b: SyncBook): (string | number | null)[] {
     b.coverJson,
     b.updatedAt,
     b.deletedAt,
+    loan && typeof b.loanName === "string" ? b.loanName : null,
+    loan && typeof b.loanDate === "number" ? b.loanDate : null,
+    loan && typeof b.loanReturnBy === "number" ? b.loanReturnBy : null,
   ];
 }
 
@@ -345,10 +406,11 @@ export async function applyRemoteBook(b: SyncBook): Promise<void> {
     return;
   }
   await dbExec(
-    `INSERT OR REPLACE INTO books (id, user_id, title, author, status, genre,
+    `INSERT OR REPLACE INTO books (id, user_id, title, author, status, ownership, genre,
        total_pages, current_page, added_at, added_order, finished_month,
-       cover_url, publish_year, details, cover, updated_at, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       cover_url, publish_year, details, cover, updated_at, deleted_at,
+       loan_name, loan_date, loan_return_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     syncBookToColumns(b),
   );
 }
@@ -388,5 +450,27 @@ export async function applyRemoteSession(s: SyncSession): Promise<void> {
       s.updatedAt,
       s.deletedAt,
     ],
+  );
+}
+
+/**
+ * Local-only cover-image cache (the `covers` table). Bytes are keyed by
+ * remote URL and refetchable from book.cover_url, so they are never synced
+ * and never leave the device. Orphaned rows (book deleted, URL changed) are
+ * harmless leftover cache — keyed by URL, they may serve a future book.
+ */
+export async function getCoverData(key: string): Promise<string | null> {
+  const rows = await dbQuery<BookRow>(`SELECT data FROM covers WHERE key = ? LIMIT 1`, [
+    key,
+  ]);
+  const v = rows[0]?.data;
+  return typeof v === "string" && v.length > 0 ? v : null;
+}
+
+export async function putCoverData(key: string, data: string): Promise<void> {
+  await dbExec(
+    `INSERT INTO covers (key, data, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
+    [key, data, Date.now()],
   );
 }

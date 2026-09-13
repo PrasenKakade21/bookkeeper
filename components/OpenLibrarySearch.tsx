@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import Image from "next/image";
 import { BookOpenText, LoaderCircle, Search, X } from "lucide-react";
 import { searchLibraryBooks, type OpenLibrarySearchHit } from "@/lib/openlibrary";
+import { DismissBackdrop, useDropdownDismiss } from "./useDropdownDismiss";
 
 function HitCover({ hit }: { hit: OpenLibrarySearchHit }) {
   if (!hit.coverUrl) {
@@ -37,6 +38,7 @@ export default function OpenLibrarySearch({
   const [searching, setSearching] = useState(false);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
+  useDropdownDismiss(open, () => setOpen(false));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Debounced search runs from the change handler (not an effect), so state
@@ -102,10 +104,12 @@ export default function OpenLibrarySearch({
       </div>
 
       {open ? (
-        <div
-          className="absolute inset-x-0 top-full z-10 mt-2 overflow-hidden rounded-2xl border border-line bg-card"
-          style={{ boxShadow: "0 20px 44px -20px rgba(43,42,38,0.4)" }}
-        >
+        <>
+          <DismissBackdrop onClose={() => setOpen(false)} />
+          <div
+            className="absolute inset-x-0 top-full z-10 mt-2 overflow-hidden rounded-2xl border border-line bg-card"
+            style={{ boxShadow: "0 20px 44px -20px rgba(43,42,38,0.4)" }}
+          >
           {hits.length > 0 ? (
             <ul className="max-h-72 divide-y divide-cream-200 overflow-y-auto">
               {hits.map((hit) => (
@@ -142,7 +146,8 @@ export default function OpenLibrarySearch({
                   : `No matches for “${query.trim()}” — try another spelling or add manually below.`}
             </p>
           )}
-        </div>
+          </div>
+        </>
       ) : null}
     </div>
   );

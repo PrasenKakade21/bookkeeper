@@ -108,7 +108,7 @@ export default function SyncSection() {
           it across devices.
         </p>
         <Link
-          href="/login"
+          href="/login?next=/profile"
           className="mt-3 flex h-11 w-full items-center justify-center rounded-2xl bg-forest-600 text-[14px] font-medium text-cream-50 transition-colors hover:bg-forest-700 active:bg-forest-800"
         >
           Sign in / Create account
@@ -163,7 +163,7 @@ export default function SyncSection() {
         </p>
       ) : null}
       {error ? (
-        <p className="mt-2 text-center text-[13px] text-[#9a5b5b]" role="alert">
+        <p className="mt-2 text-center text-[13px] text-[#9a5b5b] dark:text-[#d69f9f]" role="alert">
           {error}
         </p>
       ) : null}

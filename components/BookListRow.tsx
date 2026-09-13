@@ -1,24 +1,49 @@
 import Link from "next/link";
-import { Ellipsis } from "lucide-react";
 import BookCover from "./BookCover";
-import { STATUS_LABEL, type Book } from "@/data/books";
+import { OWNERSHIP_LABEL, STATUS_LABEL, type Book, type Ownership } from "@/data/books";
 
-const PILL: Record<Book["status"], { bg: string; ink: string }> = {
-  read: { bg: "#eef2e8", ink: "#435c46" },
-  reading: { bg: "#eef2e8", ink: "#435c46" },
-  "want-to-read": { bg: "#e9eefb", ink: "#4a5f8a" },
-  "want-to-buy": { bg: "#fdf3e3", ink: "#9c6644" },
-  "already-bought": { bg: "#f6e8e8", ink: "#9a5b5b" },
+const PILL: Record<Book["status"], string> = {
+  read: "bg-[#eef2e8] text-[#435c46] dark:bg-[#2c3830] dark:text-[#9db8a1]",
+  reading: "bg-[#eef2e8] text-[#435c46] dark:bg-[#2c3830] dark:text-[#9db8a1]",
+  "want-to-read": "bg-[#e9eefb] text-[#4a5f8a] dark:bg-[#2b3348] dark:text-[#9db1d6]",
+};
+
+const OWNERSHIP_PILL: Record<Ownership, string> = {
+  owned: "bg-[#eef2e8] text-[#435c46] dark:bg-[#2c3830] dark:text-[#9db8a1]",
+  "want-to-buy": "bg-[#fdf3e3] text-[#9c6644] dark:bg-[#3d3323] dark:text-[#d3a976]",
+  lent: "bg-[#f6e8e8] text-[#9a5b5b] dark:bg-[#3d2b2b] dark:text-[#d69f9f]",
+  borrowed: "bg-[#e9eefb] text-[#4a5f8a] dark:bg-[#2b3348] dark:text-[#9db1d6]",
 };
 
 export function StatusPill({ status }: { status: Book["status"] }) {
-  const c = PILL[status];
   return (
     <span
-      className="inline-flex w-fit items-center rounded-full px-2.5 py-[3px] text-[11px] font-medium"
-      style={{ backgroundColor: c.bg, color: c.ink }}
+      className={`inline-flex w-fit items-center rounded-full px-2.5 py-[3px] text-[11px] font-medium ${PILL[status]}`}
     >
       {STATUS_LABEL[status]}
+    </span>
+  );
+}
+
+export function OwnershipPill({
+  ownership,
+  loanName,
+}: {
+  ownership: Ownership;
+  loanName?: string;
+}) {
+  const name = loanName?.trim();
+  const label =
+    ownership === "lent" && name
+      ? `Lent to ${name}`
+      : ownership === "borrowed" && name
+        ? `Borrowed from ${name}`
+        : OWNERSHIP_LABEL[ownership];
+  return (
+    <span
+      className={`inline-flex w-fit items-center rounded-full px-2.5 py-[3px] text-[11px] font-medium ${OWNERSHIP_PILL[ownership]}`}
+    >
+      {label}
     </span>
   );
 }
@@ -44,18 +69,15 @@ export default function BookListRow({
           </p>
           <p className="truncate text-[12.5px] text-ink-600">{book.author}</p>
           {showStatus ? (
-            <div className="mt-1.5">
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
               <StatusPill status={book.status} />
+              {book.ownership ? (
+                <OwnershipPill ownership={book.ownership} loanName={book.loanName} />
+              ) : null}
             </div>
           ) : null}
         </div>
       </Link>
-      <button
-        aria-label={`More options for ${book.title}`}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-400 transition-colors hover:bg-cream-100 hover:text-ink-600"
-      >
-        <Ellipsis className="h-4 w-4" strokeWidth={2} />
-      </button>
     </li>
   );
 }

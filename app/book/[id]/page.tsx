@@ -3,16 +3,17 @@
 import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   ArrowUpRight,
   BookOpenText,
   ChevronRight,
-  Ellipsis,
   LoaderCircle,
   RefreshCw,
   Star,
   Timer,
+  Trash2,
+  TriangleAlert,
 } from "lucide-react";
 import BackButton from "@/components/BackButton";
 import BookCover from "@/components/BookCover";
@@ -58,12 +59,31 @@ function Stars({ average }: { average: number }) {
 
 export default function BookDetailsPage() {
   const params = useParams<{ id: string }>();
-  const { getBook, enrichBook, ready } = useBooks();
+  const router = useRouter();
+  const { getBook, enrichBook, ready, deleteBook, getSessions } = useBooks();
   const book = ready ? getBook(params.id) : undefined;
   // Enrichment is fetched on demand and persisted on the book — revisits
   // never hit the network again unless the user taps refresh.
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const sessionCount = book ? getSessions(book.id).length : 0;
+
+  const confirmDelete = async () => {
+    if (!book || deleting) return;
+    const bookId = book.id;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteBook(bookId);
+      router.push("/library");
+    } catch {
+      setDeleteError("Could not delete this book — please try again.");
+      setDeleting(false);
+    }
+  };
 
   const loadDetails = async () => {
     if (!book || loading) return;
@@ -139,12 +159,6 @@ export default function BookDetailsPage() {
         <main className="px-5 pt-6">
           <div className="flex items-center justify-between">
             <BackButton />
-            <button
-              aria-label="More options"
-              className="flex h-10 w-10 items-center justify-center rounded-full text-ink-400 transition-colors hover:bg-cream-100 hover:text-ink-600"
-            >
-              <Ellipsis className="h-5 w-5" strokeWidth={2} />
-            </button>
           </div>
 
           <StatusEditor
@@ -308,9 +322,80 @@ export default function BookDetailsPage() {
                   ))}
                 </div>
               ) : null}
+
+              <button
+                onClick={() => {
+                  setDeleteError(null);
+                  setConfirming(true);
+                }}
+                className="mt-6 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#9a5b5b] transition-colors hover:text-[#7d4444] dark:text-[#d69f9f] dark:hover:text-[#e2b8b8]"
+              >
+                <Trash2 className="h-4 w-4" strokeWidth={1.9} />
+                Delete this book
+              </button>
             </div>
           </StatusEditor>
         </main>
+
+        {confirming ? (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center px-6"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-book-title"
+            aria-describedby="delete-book-message"
+          >
+            <div
+              aria-hidden
+              className="absolute inset-0 bg-ink-900/45 dark:bg-black/65"
+              onClick={() => {
+                if (!deleting) setConfirming(false);
+              }}
+            />
+            <div className="relative w-full max-w-[340px] rounded-3xl border border-line bg-card p-5 text-center">
+              <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[#f6e8e8] text-[#9a5b5b] dark:bg-[#3d2b2b] dark:text-[#d69f9f]">
+                <TriangleAlert className="h-5 w-5" strokeWidth={1.9} />
+              </span>
+              <h2
+                id="delete-book-title"
+                className="font-serif-display mt-3 text-[18px] font-semibold leading-snug text-ink-900"
+              >
+                Delete “{book.title}”?
+              </h2>
+              <p id="delete-book-message" className="mt-1.5 text-[13.5px] leading-relaxed text-ink-600">
+                This permanently removes the book
+                {sessionCount > 0
+                  ? ` and its ${sessionCount} reading ${sessionCount === 1 ? "session" : "sessions"}`
+                  : ""}
+                {" "}from this device and the cloud. This cannot be undone.
+              </p>
+              {deleteError ? (
+                <p className="mt-2 text-[13px] text-[#9a5b5b] dark:text-[#d69f9f]" role="alert">
+                  {deleteError}
+                </p>
+              ) : null}
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => setConfirming(false)}
+                  disabled={deleting}
+                  className="h-11 rounded-2xl border border-line bg-cream-50 text-[14px] font-medium text-ink-900 transition-colors hover:bg-cream-100 disabled:opacity-40"
+                >
+                  Keep it
+                </button>
+                <button
+                  onClick={() => void confirmDelete()}
+                  disabled={deleting}
+                  className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-[#9a5b5b] text-[14px] font-medium text-cream-50 transition-colors hover:bg-[#7d4444] disabled:opacity-60 dark:bg-[#8a5454] dark:hover:bg-[#9a6464]"
+                >
+                  {deleting ? (
+                    <LoaderCircle className="h-4 w-4 animate-spin" strokeWidth={2} />
+                  ) : null}
+                  {deleting ? "Deleting…" : "Delete"}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );

@@ -29,6 +29,17 @@ export const auth = betterAuth({
           google: {
             clientId: googleClientId,
             clientSecret: googleClientSecret,
+            // Persist the Google avatar onto user.image so Profile can show it.
+            // (Google returns the avatar as `picture`.)
+            mapProfileToUser: (profile: {
+              name?: string;
+              email?: string;
+              picture?: string;
+            }) => ({
+              name: profile.name,
+              email: profile.email,
+              image: profile.picture,
+            }),
           },
         }
       : {}),

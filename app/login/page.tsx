@@ -1,18 +1,43 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { BookOpenText, LoaderCircle } from "lucide-react";
 import BackButton from "@/components/BackButton";
 import { signIn, signUp } from "@/lib/auth-client";
+import { markOnboardingDone } from "@/lib/onboarding";
 
 const inputCls =
   "w-full rounded-2xl border border-line bg-card px-4 py-3 text-[14px] text-ink-900 outline-none transition-colors placeholder:text-ink-400 focus:border-forest-500";
 
 export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-dvh justify-center bg-cream-100">
+          <div className="w-full max-w-[430px] bg-cream-50 px-5 pt-6 sm:border-x sm:border-line">
+            <p className="py-10 text-center text-[13px] text-ink-400">Loading…</p>
+          </div>
+        </div>
+      }
+    >
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
   const router = useRouter();
-  const [mode, setMode] = useState<"in" | "up">("in");
+  const searchParams = useSearchParams();
+  // Where to land after auth: "/" from onboarding, "/profile" from settings.
+  const rawNext = searchParams.get("next");
+  const next =
+    rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/";
+  const backFallback = next === "/" ? "/get-started" : next;
+  const [mode, setMode] = useState<"in" | "up">(
+    searchParams.get("mode") === "up" ? "up" : "in",
+  );
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -35,7 +60,9 @@ export default function LoginPage() {
         const res = await signIn.email({ email: email.trim(), password });
         if (res.error) throw new Error(res.error.message ?? "Could not sign you in.");
       }
-      router.push("/profile");
+      // Any successful sign-in/up finishes first-run onboarding for good.
+      markOnboardingDone();
+      router.push(next);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
@@ -50,7 +77,7 @@ export default function LoginPage() {
     try {
       const res = await signIn.social({
         provider: "google",
-        callbackURL: "/profile",
+        callbackURL: next,
       });
       if (res?.error) throw new Error(res.error.message ?? "Google sign-in failed.");
       // Success redirects to Google; we stay busy until navigation.
@@ -65,7 +92,7 @@ export default function LoginPage() {
       <div className="relative min-h-dvh w-full max-w-[430px] bg-cream-50 pb-10 sm:border-x sm:border-line">
         <main className="px-5 pt-6">
           <div className="flex items-center gap-3">
-            <BackButton fallbackHref="/profile" />
+            <BackButton fallbackHref={backFallback} />
             <h1 className="font-serif-display flex-1 text-center text-[20px] font-semibold text-ink-900">
               {mode === "in" ? "Welcome back" : "Create account"}
             </h1>
@@ -73,7 +100,7 @@ export default function LoginPage() {
           </div>
 
           <div className="mt-6 rounded-3xl border border-line bg-card p-5 text-center">
-            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#eef2e8] text-forest-600">
+            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#eef2e8] text-forest-600 dark:bg-[#2c3830] dark:text-[#9db8a1]">
               <BookOpenText className="h-5 w-5" strokeWidth={1.7} />
             </span>
             <p className="font-serif-display mt-3 text-[17px] font-semibold text-ink-900">
@@ -142,7 +169,7 @@ export default function LoginPage() {
             </label>
 
             {error ? (
-              <p className="text-[13px] leading-relaxed text-[#9a5b5b]" role="alert">
+              <p className="text-[13px] leading-relaxed text-[#9a5b5b] dark:text-[#d69f9f]" role="alert">
                 {error}
               </p>
             ) : null}
