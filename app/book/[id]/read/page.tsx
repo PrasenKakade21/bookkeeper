@@ -13,7 +13,9 @@ import { useParams, useRouter } from "next/navigation";
 import { BookOpenText } from "lucide-react";
 import EndSessionDialog from "@/components/EndSessionDialog";
 import EpubReader from "@/components/localbooks/EpubReader";
+import FoliateReader from "@/components/localbooks/FoliateReader";
 import PdfReader from "@/components/localbooks/PdfReader";
+import TxtReader from "@/components/localbooks/TxtReader";
 import type { Book } from "@/data/books";
 import { minutesBetween, useNow } from "@/hooks/useNow";
 import { localBookUrl, revokeLocalUrl } from "@/lib/localbooks/files";
@@ -148,6 +150,14 @@ function EbookReadView({ book }: { book: Book }) {
     [fileId],
   );
 
+  // Foliate (mobi/fb2) and TXT positions are 0-1 fraction strings.
+  const handleFractionPosition = useCallback(
+    (fraction: string) => {
+      if (fileId) saveLocalBookPosition(fileId, fraction);
+    },
+    [fileId],
+  );
+
   const handlePdfTotal = useCallback(
     (total: number) => {
       if (fileId) updateLocalBook(fileId, { pageCount: total });
@@ -202,7 +212,13 @@ function EbookReadView({ book }: { book: Book }) {
           types: [
             {
               description: "Ebooks",
-              accept: { "application/epub+zip": [".epub"], "application/pdf": [".pdf"] },
+              accept: {
+                "application/epub+zip": [".epub"],
+                "application/pdf": [".pdf"],
+                "application/x-mobipocket-ebook": [".mobi", ".azw", ".azw3"],
+                "application/x-fictionbook+xml": [".fb2"],
+                "text/plain": [".txt"],
+              },
             },
           ],
         })
@@ -263,7 +279,7 @@ function EbookReadView({ book }: { book: Book }) {
           <input
             ref={attachInputRef}
             type="file"
-            accept=".epub,.pdf,application/epub+zip,application/pdf"
+            accept=".epub,.pdf,.mobi,.azw,.azw3,.fb2,.txt,application/epub+zip,application/pdf"
             className="hidden"
             aria-hidden
             tabIndex={-1}
@@ -322,12 +338,13 @@ function EbookReadView({ book }: { book: Book }) {
   const goBack = mine ? () => setDialogOpen(true) : () => router.replace(`/book/${book.id}`);
   const initialPdfPage = meta.kind === "pdf" && meta.position ? Number(meta.position) : null;
 
-  // EPUBs have no real pages: the dialog shows a fixed percent readout
-  // (minutes stay editable) instead of the page stepper.
-  const isEpub = meta.kind === "epub";
+  // Reflowable kinds (everything but PDF) have no real pages: the dialog
+  // shows a fixed percent readout (minutes stay editable) instead of the
+  // page stepper.
+  const isReflowable = meta.kind !== "pdf";
   const livePct = Math.round(livePercent);
   const startPct =
-    isEpub && book.totalPages > 0
+    isReflowable && book.totalPages > 0
       ? Math.round((startPage / Math.max(1, book.totalPages)) * 100)
       : null;
 
@@ -344,6 +361,26 @@ function EbookReadView({ book }: { book: Book }) {
           initialCfi={meta.position}
           dark={dark}
           onPosition={handleEpubPosition}
+          onProgress={handleProgress}
+          onBack={goBack}
+        />
+      ) : meta.kind === "mobi" || meta.kind === "fb2" ? (
+        <FoliateReader
+          src={src}
+          title={book.title}
+          initialFraction={meta.position}
+          dark={dark}
+          onPosition={handleFractionPosition}
+          onProgress={handleProgress}
+          onBack={goBack}
+        />
+      ) : meta.kind === "txt" ? (
+        <TxtReader
+          src={src}
+          title={book.title}
+          initialFraction={meta.position}
+          dark={dark}
+          onPosition={handleFractionPosition}
           onProgress={handleProgress}
           onBack={goBack}
         />
@@ -369,7 +406,7 @@ function EbookReadView({ book }: { book: Book }) {
           defaultToPage={reached ?? undefined}
           // Ebook sessions may end where they started — the time counts.
           allowSamePage
-          progressLabel={isEpub ? `${livePct}%` : undefined}
+          progressLabel={isReflowable ? `${livePct}%` : undefined}
           startLabel={startPct != null ? `Started at ${startPct}%` : undefined}
           onClose={() => setDialogOpen(false)}
           onSave={handleSave}

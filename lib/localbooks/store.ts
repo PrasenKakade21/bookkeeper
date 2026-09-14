@@ -20,7 +20,11 @@ function readAll(): LocalBookMeta[] {
         typeof entry === "object" &&
         entry !== null &&
         typeof (entry as LocalBookMeta).id === "string" &&
-        ((entry as LocalBookMeta).kind === "epub" || (entry as LocalBookMeta).kind === "pdf"),
+        ((entry as LocalBookMeta).kind === "epub" ||
+          (entry as LocalBookMeta).kind === "pdf" ||
+          (entry as LocalBookMeta).kind === "mobi" ||
+          (entry as LocalBookMeta).kind === "fb2" ||
+          (entry as LocalBookMeta).kind === "txt"),
     );
   } catch {
     return [];

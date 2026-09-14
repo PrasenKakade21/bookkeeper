@@ -12,6 +12,7 @@ import OpenLibrarySearch from "@/components/OpenLibrarySearch";
 import { DismissBackdrop, useDropdownDismiss, useDropdownFlip } from "@/components/useDropdownDismiss";
 import { OWNERSHIP_LABEL, STATUS_LABEL, findDuplicates, fromDateInputValue, hasLoan, toDateInputValue, type Book, type BookStatus, type Ownership } from "@/data/books";
 import { lookupByIsbn, searchLibraryBooks, type OpenLibrarySearchHit } from "@/lib/openlibrary";
+import type { LocalBookKind } from "@/lib/localbooks/types";
 import { ensureLocalCover } from "@/lib/covers";
 import { previewCoverFor, useBooks } from "@/store/books";
 
@@ -91,9 +92,10 @@ export default function AddBookPage() {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [isbnState, setIsbnState] = useState<"idle" | "looking" | "missing">("idle");
   const [scannedIsbn, setScannedIsbn] = useState<string | null>(null);
-  // Ebook attachment: a local EPUB/PDF copied into OPFS, linked to the new
-  // book via localFileId. Prefills the form but never overwrites typed input.
-  const [attached, setAttached] = useState<{ id: string; kind: "epub" | "pdf"; filename: string } | null>(null);
+  // Ebook attachment: a local EPUB/PDF/Kindle/FB2/TXT copied into OPFS,
+  // linked to the new book via localFileId. Prefills the form but never
+  // overwrites typed input.
+  const [attached, setAttached] = useState<{ id: string; kind: LocalBookKind; filename: string } | null>(null);
   const [ebookBusy, setEbookBusy] = useState(false);
   const [ebookStage, setEbookStage] = useState("");
   const [ebookError, setEbookError] = useState<string | null>(null);
@@ -172,9 +174,9 @@ export default function AddBookPage() {
     // Warm the on-device cover cache so the library shows the real cover
     // immediately; the library would lazily fetch it on first render anyway.
     if (coverUrl) void ensureLocalCover(coverUrl);
-    // EPUBs rarely carry a page count, so quietly enrich it in the
-    // background — the shelf updates when Open Library answers.
-    if (attached?.kind === "epub" && totalPages === 0) {
+    // Reflowable files rarely carry a page count, so quietly enrich it in
+    // the background — the shelf updates when Open Library answers.
+    if (attached && attached.kind !== "pdf" && totalPages === 0) {
       void (async () => {
         try {
           const hits = await searchLibraryBooks(`${created.title} ${created.author}`.trim());
@@ -193,8 +195,8 @@ export default function AddBookPage() {
     setEbookError(null);
     setEbookStage("Reading file…");
     try {
-      // Dynamic import: epubjs/pdfjs stay out of this page's bundle until
-      // the user actually attaches a file.
+      // Dynamic import: the parse libraries stay out of this page's bundle
+      // until the user actually attaches a file.
       const { importLocalFile } = await import("@/lib/localbooks/import");
       const meta = await importLocalFile(file, (stage) => setEbookStage(stage));
       setAttached({ id: meta.id, kind: meta.kind, filename: meta.filename });
@@ -224,7 +226,13 @@ export default function AddBookPage() {
           types: [
             {
               description: "Ebooks",
-              accept: { "application/epub+zip": [".epub"], "application/pdf": [".pdf"] },
+              accept: {
+                "application/epub+zip": [".epub"],
+                "application/pdf": [".pdf"],
+                "application/x-mobipocket-ebook": [".mobi", ".azw", ".azw3"],
+                "application/x-fictionbook+xml": [".fb2"],
+                "text/plain": [".txt"],
+              },
             },
           ],
         })
@@ -325,7 +333,7 @@ export default function AddBookPage() {
             {attached ? (
               <div className="flex items-center gap-3 rounded-2xl border border-forest-500 bg-card px-4 py-3">
                 <span className="shrink-0 rounded-full bg-cream-100 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-ink-900">
-                  {attached.kind === "epub" ? "EPUB" : "PDF"}
+                  {attached.kind.toUpperCase()}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13.5px] font-medium text-ink-900">
@@ -356,11 +364,13 @@ export default function AddBookPage() {
                     {ebookStage || "Reading file…"}
                   </>
                 ) : (
-                  <>
-                    <FileUp className="h-4 w-4" strokeWidth={2} />
-                    Attach ebook file
-                    <span className="font-normal text-ink-400">EPUB / PDF</span>
-                  </>
+                  <span className="flex flex-col items-center gap-1 leading-snug">
+                    <FileUp className="h-5 w-5" strokeWidth={2} />
+                    <span>Attach ebook file</span>
+                    <span className="text-[12px] font-normal text-ink-400">
+                      EPUB · PDF · MOBI · AZW · AZW3 · FB2 · TXT
+                    </span>
+                  </span>
                 )}
               </button>
             )}
@@ -372,7 +382,7 @@ export default function AddBookPage() {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".epub,.pdf,application/epub+zip,application/pdf"
+              accept=".epub,.pdf,.mobi,.azw,.azw3,.fb2,.txt,application/epub+zip,application/pdf"
               className="hidden"
               aria-hidden
               tabIndex={-1}

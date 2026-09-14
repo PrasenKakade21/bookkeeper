@@ -42,7 +42,7 @@ interface EpubReaderProps {
 
 const SERIF = "Georgia, 'Times New Roman', serif";
 
-interface TocNode {
+export interface TocNode {
   label: string;
   href: string;
   children: TocNode[];
@@ -98,7 +98,7 @@ interface ChapterTreeProps {
   onSelect: (href: string) => void;
 }
 
-function ChapterTree({ nodes, depth, currentHref, expanded, onToggle, onSelect }: ChapterTreeProps) {
+export function ChapterTree({ nodes, depth, currentHref, expanded, onToggle, onSelect }: ChapterTreeProps) {
   return (
     <ul className="flex flex-col">
       {nodes.map((node) => {

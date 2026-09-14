@@ -1,5 +1,9 @@
 # Changes
 
+## More ebook formats (Kindle, FB2, TXT)
+- Ebooks now accept DRM-free Kindle files (.mobi/.azw/.azw3), FictionBook (.fb2), and plain text (.txt) alongside EPUB/PDF, with the same reader chrome, chapter navigation, position resume, and auto-tracked sessions. Protected Kindle files (DRM/KFX) are detected and explain the Calibre-to-EPUB path instead of failing silently.
+- The attach button on the Add page stacks every supported format under the label.
+
 ## Library ebook filter
 - Added an Ebook option to the library's ownership filter for one-tap access to ebook-only shelf.
 

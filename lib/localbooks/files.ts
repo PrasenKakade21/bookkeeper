@@ -11,6 +11,8 @@
  * memory longer than needed.
  */
 
+import type { LocalBookKind } from "./types";
+
 const DIR_NAME = "local-books";
 
 async function getDir(): Promise<FileSystemDirectoryHandle> {
@@ -79,12 +81,24 @@ export async function readLocalBookBytes(id: string): Promise<Uint8Array<ArrayBu
   return new Uint8Array(await file.arrayBuffer());
 }
 
-export function mimeForKind(kind: "epub" | "pdf"): string {
-  return kind === "pdf" ? "application/pdf" : "application/epub+zip";
+export function mimeForKind(kind: LocalBookKind): string {
+  switch (kind) {
+    case "pdf":
+      return "application/pdf";
+    case "mobi":
+      return "application/x-mobipocket-ebook";
+    case "fb2":
+      return "application/x-fictionbook+xml";
+    case "txt":
+      return "text/plain";
+    case "epub":
+    default:
+      return "application/epub+zip";
+  }
 }
 
 /** Blob URL for the book bytes (revoke with `revokeLocalUrl` when done). */
-export async function localBookUrl(id: string, kind: "epub" | "pdf"): Promise<string> {
+export async function localBookUrl(id: string, kind: LocalBookKind): Promise<string> {
   const bytes = toFixedBuffer(await readLocalBookBytes(id));
   const blob = new Blob([bytes.buffer], { type: mimeForKind(kind) });
   return URL.createObjectURL(blob);
