@@ -1,6 +1,16 @@
 import Link from "next/link";
+import { Clock, TriangleAlert } from "lucide-react";
 import BookCover from "./BookCover";
-import { OWNERSHIP_LABEL, STATUS_LABEL, type Book, type Ownership } from "@/data/books";
+import {
+  OWNERSHIP_LABEL,
+  STATUS_LABEL,
+  formatLoanDate,
+  hasLoan,
+  isDueSoon,
+  isOverdue,
+  type Book,
+  type Ownership,
+} from "@/data/books";
 
 const PILL: Record<Book["status"], string> = {
   read: "bg-[#eef2e8] text-[#435c46] dark:bg-[#2c3830] dark:text-[#9db8a1]",
@@ -28,21 +38,43 @@ export function StatusPill({ status }: { status: Book["status"] }) {
 export function OwnershipPill({
   ownership,
   loanName,
+  loanReturnBy,
 }: {
   ownership: Ownership;
   loanName?: string;
+  loanReturnBy?: number;
 }) {
   const name = loanName?.trim();
-  const label =
+  const base =
     ownership === "lent" && name
       ? `Lent to ${name}`
       : ownership === "borrowed" && name
         ? `Borrowed from ${name}`
         : OWNERSHIP_LABEL[ownership];
+  const overdue = isOverdue({ ownership, loanReturnBy });
+  const dueSoon = !overdue && isDueSoon({ ownership, loanReturnBy });
+  const due = hasLoan(ownership) ? formatLoanDate(loanReturnBy) : "";
+  const label =
+    hasLoan(ownership) && due
+      ? overdue
+        ? `${base} · overdue ${due}`
+        : `${base} · due ${due}`
+      : base;
+  const tone = overdue
+    ? "bg-[#f3d4d4] text-[#7d2f2f] dark:bg-[#5a3030] dark:text-[#f0c4c4]"
+    : dueSoon
+      ? "bg-[#fdf3e3] text-[#9c6644] dark:bg-[#3d3323] dark:text-[#d3a976]"
+      : OWNERSHIP_PILL[ownership];
   return (
     <span
-      className={`inline-flex w-fit items-center rounded-full px-2.5 py-[3px] text-[11px] font-medium ${OWNERSHIP_PILL[ownership]}`}
+      title={label}
+      className={`inline-flex w-fit items-center gap-1 rounded-full px-2.5 py-[3px] text-[11px] font-medium ${tone} ${overdue ? "font-semibold" : ""}`}
     >
+      {overdue ? (
+        <TriangleAlert className="h-3 w-3 shrink-0" strokeWidth={2.2} />
+      ) : dueSoon ? (
+        <Clock className="h-3 w-3 shrink-0" strokeWidth={2.2} />
+      ) : null}
       {label}
     </span>
   );
@@ -72,7 +104,11 @@ export default function BookListRow({
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               <StatusPill status={book.status} />
               {book.ownership ? (
-                <OwnershipPill ownership={book.ownership} loanName={book.loanName} />
+                <OwnershipPill
+                  ownership={book.ownership}
+                  loanName={book.loanName}
+                  loanReturnBy={book.loanReturnBy}
+                />
               ) : null}
             </div>
           ) : null}

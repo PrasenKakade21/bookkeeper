@@ -9,8 +9,10 @@
 
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
+import { eq } from "drizzle-orm";
 import { db } from "./db/server";
 import * as schema from "./db/auth-schema";
+import { serverBooks, serverSessions } from "./db/ledger-schema";
 
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
@@ -22,6 +24,18 @@ export const auth = betterAuth({
   }),
   emailAndPassword: {
     enabled: true,
+  },
+  user: {
+    deleteUser: {
+      enabled: true,
+      // Erase the cloud ledger alongside the account so no orphaned rows
+      // (books, sessions, loan names) survive on the server. The on-device
+      // library is untouched — it lives with the user, not with us.
+      beforeDelete: async (user) => {
+        await db.delete(serverSessions).where(eq(serverSessions.userId, user.id));
+        await db.delete(serverBooks).where(eq(serverBooks.userId, user.id));
+      },
+    },
   },
   socialProviders: {
     ...(googleClientId && googleClientSecret

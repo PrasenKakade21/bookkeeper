@@ -149,10 +149,12 @@ export async function listBooks(): Promise<Book[]> {
   return rows.map(rowToBook);
 }
 
-/** All non-deleted sessions for the on-device profile, newest first. */
+/** All non-deleted sessions for the on-device profile, newest first. The rowid
+    tiebreak keeps legacy rows with missing/zero created_at in newest-first
+    insertion order instead of an arbitrary one. */
 export async function listSessions(): Promise<ReadingSession[]> {
   const rows = await dbQuery<SessionRow>(
-    `SELECT * FROM reading_sessions WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at DESC`,
+    `SELECT * FROM reading_sessions WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at DESC, rowid DESC`,
     [USER_ID],
   );
   return rows.map(rowToSession);

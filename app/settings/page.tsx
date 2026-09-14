@@ -2,6 +2,7 @@
 
 import { Check, Moon } from "lucide-react";
 import BackButton from "@/components/BackButton";
+import DeleteAccountSection from "@/components/DeleteAccountSection";
 import { useTheme } from "@/components/ThemeProvider";
 import { ACCENTS } from "@/lib/theme";
 
@@ -103,6 +104,8 @@ export default function SettingsPage() {
               </div>
             </div>
           </section>
+
+          <DeleteAccountSection />
 
           <p className="font-serif-display mt-5 text-center text-[13px] italic text-ink-400">
             Make it yours.

@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
+import { useEffect, useRef, useState, type ReactNode } from "react";import {
   ArrowDownLeft,
   ArrowUpRight,
   BookOpen,
@@ -11,6 +10,7 @@ import {
   CircleCheck,
   Package,
   ShoppingCart,
+  TriangleAlert,
   X,
 } from "lucide-react";
 import {
@@ -19,13 +19,15 @@ import {
   formatLoanDate,
   fromDateInputValue,
   hasLoan,
+  isOverdue,
+  overdueDays,
   toDateInputValue,
   type Book,
   type BookStatus,
   type Ownership,
 } from "@/data/books";
 import { useBooks } from "@/store/books";
-import { DismissBackdrop, useDropdownDismiss } from "./useDropdownDismiss";
+import { DismissBackdrop, useDropdownDismiss, useDropdownFlip } from "./useDropdownDismiss";
 
 const READING_OPTIONS: { key: BookStatus; icon: typeof BookOpen }[] = [
   { key: "want-to-read", icon: Bookmark },
@@ -87,6 +89,13 @@ export default function StatusEditor({
   const { updateBook } = useBooks();
   const [open, setOpen] = useState<"reading" | "ownership" | null>(null);
   useDropdownDismiss(open !== null, () => setOpen(null));
+  // Flip either menu above its pill when it would overflow the viewport bottom.
+  const readingAnchorRef = useRef<HTMLButtonElement>(null);
+  const readingMenuRef = useRef<HTMLUListElement>(null);
+  const readingUp = useDropdownFlip(open === "reading", readingAnchorRef, readingMenuRef);
+  const ownershipAnchorRef = useRef<HTMLButtonElement>(null);
+  const ownershipMenuRef = useRef<HTMLUListElement>(null);
+  const ownershipUp = useDropdownFlip(open === "ownership", ownershipAnchorRef, ownershipMenuRef);
   const [savedFlash, setSavedFlash] = useState(false);
   const flashTimer = useRef<number | null>(null);
   // Loan dialog: opens right after picking Lent Out / Borrowed so the
@@ -178,6 +187,8 @@ export default function StatusEditor({
   };
 
   const summary = loanSummary(book);
+  const overdue = isOverdue(book);
+  const lateBy = overdue ? overdueDays(book) : 0;
 
   return (
     <div className="flex flex-col items-center gap-3">
@@ -185,6 +196,7 @@ export default function StatusEditor({
       <div className="flex flex-wrap items-center justify-center gap-2">
         <div className="relative">
           <button
+            ref={readingAnchorRef}
             onClick={() => setOpen((v) => (v === "reading" ? null : "reading"))}
             aria-expanded={open === "reading"}
             aria-haspopup="listbox"
@@ -201,9 +213,12 @@ export default function StatusEditor({
             <>
               <DismissBackdrop onClose={() => setOpen(null)} />
               <ul
+                ref={readingMenuRef}
                 role="listbox"
                 aria-label="Reading status"
-                className="absolute left-1/2 top-full z-10 mt-2 w-52 -translate-x-1/2 overflow-hidden rounded-2xl border border-line bg-card py-1.5"
+                className={`absolute left-1/2 z-10 w-52 -translate-x-1/2 overflow-hidden rounded-2xl border border-line bg-card py-1.5 ${
+                  readingUp ? "bottom-full mb-2" : "top-full mt-2"
+                }`}
                 style={{ boxShadow: "0 20px 44px -20px rgba(43,42,38,0.4)" }}
               >
               {READING_OPTIONS.map(({ key, icon: Icon }) => {
@@ -232,6 +247,7 @@ export default function StatusEditor({
 
         <div className="relative">
           <button
+            ref={ownershipAnchorRef}
             onClick={() => setOpen((v) => (v === "ownership" ? null : "ownership"))}
             aria-expanded={open === "ownership"}
             aria-haspopup="listbox"
@@ -248,9 +264,12 @@ export default function StatusEditor({
             <>
               <DismissBackdrop onClose={() => setOpen(null)} />
               <ul
+                ref={ownershipMenuRef}
                 role="listbox"
                 aria-label="Ownership"
-                className="absolute left-1/2 top-full z-10 mt-2 w-52 -translate-x-1/2 overflow-hidden rounded-2xl border border-line bg-card py-1.5"
+                className={`absolute left-1/2 z-10 w-52 -translate-x-1/2 overflow-hidden rounded-2xl border border-line bg-card py-1.5 ${
+                  ownershipUp ? "bottom-full mb-2" : "top-full mt-2"
+                }`}
                 style={{ boxShadow: "0 20px 44px -20px rgba(43,42,38,0.4)" }}
               >
               {OWNERSHIP_OPTIONS.map(({ key, icon: Icon }) => {
@@ -281,15 +300,22 @@ export default function StatusEditor({
 
       {summary ? (
         <p
-          className="flex items-center gap-1.5 px-4 text-center text-[13px] text-ink-600"
+          className={`flex items-center gap-1.5 rounded-full px-4 py-1 text-center text-[13px] ${
+            overdue
+              ? "bg-[#f6e8e8] font-semibold text-[#7d2f2f] dark:bg-[#3d2b2b] dark:text-[#e2b8b8]"
+              : "text-ink-600"
+          }`}
           aria-live="polite"
         >
-          {book.ownership === "lent" ? (
+          {overdue ? (
+            <TriangleAlert className="h-4 w-4 shrink-0" strokeWidth={2} />
+          ) : book.ownership === "lent" ? (
             <ArrowUpRight className="h-4 w-4 shrink-0 text-forest-600" strokeWidth={2} />
           ) : (
             <ArrowDownLeft className="h-4 w-4 shrink-0 text-forest-600" strokeWidth={2} />
           )}
           {summary}
+          {overdue ? ` — ${lateBy} ${lateBy === 1 ? "day" : "days"} overdue` : ""}
         </p>
       ) : null}
 

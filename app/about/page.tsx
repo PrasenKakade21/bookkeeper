@@ -13,7 +13,7 @@ const LINKS = [
     href: "/about/version",
     icon: Tag,
     title: "Version",
-    hint: "0.1.0",
+    hint: "0.6.0",
   },
 ];
 

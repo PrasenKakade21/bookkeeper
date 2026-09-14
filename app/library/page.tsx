@@ -3,16 +3,21 @@
 import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { BookOpenText, Plus, Search, X } from "lucide-react";
+import { BookOpenText, Plus, Search, TriangleAlert, X } from "lucide-react";
 import BottomNav from "@/components/BottomNav";
 import BookListRow, { OwnershipPill, StatusPill } from "@/components/BookListRow";
 import BookCover from "@/components/BookCover";
 import LibraryFilters, { type OwnershipFilter, type ReadingFilter } from "@/components/LibraryFilters";
+import LibrarySortMenu, {
+  parseLibrarySort,
+  type LibrarySort,
+} from "@/components/LibrarySortMenu";
 import LibraryViewToggle, { type LibraryView } from "@/components/LibraryViewToggle";
 import { useBooks } from "@/store/books";
-import type { Book } from "@/data/books";
+import { getBookProgress, isOverdue, type Book } from "@/data/books";
 
 const VIEW_KEY = "bookkeeper:library-view:v1";
+const SORT_KEY = "bookkeeper:library-sort:v1";
 const VIEW_VALID: LibraryView[] = ["list", "grid", "covers"];
 
 function loadView(): LibraryView {
@@ -21,6 +26,14 @@ function loadView(): LibraryView {
     return VIEW_VALID.includes(v as LibraryView) ? (v as LibraryView) : "list";
   } catch {
     return "list";
+  }
+}
+
+function loadSort(): LibrarySort {
+  try {
+    return parseLibrarySort(window.localStorage.getItem(SORT_KEY));
+  } catch {
+    return "recent";
   }
 }
 
@@ -44,7 +57,11 @@ function GridCard({ book }: { book: Book }) {
         <div className="mt-2 flex flex-wrap justify-center gap-1.5">
           <StatusPill status={book.status} />
           {book.ownership ? (
-            <OwnershipPill ownership={book.ownership} loanName={book.loanName} />
+            <OwnershipPill
+              ownership={book.ownership}
+              loanName={book.loanName}
+              loanReturnBy={book.loanReturnBy}
+            />
           ) : null}
         </div>
       </Link>
@@ -70,6 +87,7 @@ function LibraryContent() {
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [view, setView] = useState<LibraryView>(loadView);
+  const [sort, setSort] = useState<LibrarySort>(loadSort);
 
   const changeView = (v: LibraryView) => {
     setView(v);
@@ -80,17 +98,42 @@ function LibraryContent() {
     }
   };
 
+  const changeSort = (s: LibrarySort) => {
+    setSort(s);
+    try {
+      window.localStorage.setItem(SORT_KEY, s);
+    } catch {
+      // Sort preference is best-effort.
+    }
+  };
+
   const filtered = reading !== "all" || ownership !== "all" || query.trim() !== "";
+  const overdueCount = useMemo(() => books.filter((b) => isOverdue(b)).length, [books]);
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return books
+    const list = books
       .filter((b) => (reading === "all" ? true : b.status === reading))
       .filter((b) => (ownership === "all" ? true : b.ownership === ownership))
       .filter((b) =>
         q ? `${b.title} ${b.author}`.toLowerCase().includes(q) : true,
-      )
-      .sort((a, b) => b.addedOrder - a.addedOrder);
-  }, [books, reading, ownership, query]);
+      );
+    const byRecent = (a: Book, b: Book) => b.addedOrder - a.addedOrder;
+    switch (sort) {
+      case "title":
+        return list.sort((a, b) => a.title.localeCompare(b.title) || byRecent(a, b));
+      case "author":
+        return list.sort((a, b) => a.author.localeCompare(b.author) || byRecent(a, b));
+      case "progress":
+        return list.sort((a, b) => getBookProgress(b) - getBookProgress(a) || byRecent(a, b));
+      case "due":
+        return list.sort(
+          (a, b) => (a.loanReturnBy ?? Infinity) - (b.loanReturnBy ?? Infinity) || byRecent(a, b),
+        );
+      case "recent":
+      default:
+        return list.sort(byRecent);
+    }
+  }, [books, reading, ownership, query, sort]);
 
   return (
     <div className="flex min-h-dvh justify-center bg-cream-100">
@@ -165,8 +208,21 @@ function LibraryContent() {
                 onOwnershipChange={setOwnership}
               />
             </div>
+            <LibrarySortMenu sort={sort} onChange={changeSort} />
             <LibraryViewToggle view={view} onChange={changeView} />
           </div>
+
+          {overdueCount > 0 ? (
+            <p
+              role="status"
+              className="mt-3 flex items-center gap-2 rounded-2xl border border-[#e3c2c2] bg-[#f6e8e8] px-4 py-2.5 text-[13px] font-medium text-[#7d2f2f] dark:border-[#5a3030] dark:bg-[#3d2b2b] dark:text-[#e2b8b8]"
+            >
+              <TriangleAlert className="h-4 w-4 shrink-0" strokeWidth={2} />
+              {overdueCount} {overdueCount === 1 ? "book is" : "books are"} past{" "}
+              {overdueCount === 1 ? "its" : "their"} return date
+              {ownership === "all" ? " — filter by Lent Out or Borrowed to find them" : ""}
+            </p>
+          ) : null}
 
           {results.length > 0 ? (
             view === "list" ? (

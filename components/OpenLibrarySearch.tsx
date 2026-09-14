@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import Image from "next/image";
 import { BookOpenText, LoaderCircle, Search, X } from "lucide-react";
 import { searchLibraryBooks, type OpenLibrarySearchHit } from "@/lib/openlibrary";
-import { DismissBackdrop, useDropdownDismiss } from "./useDropdownDismiss";
+import { DismissBackdrop, useDropdownDismiss, useDropdownFlip } from "./useDropdownDismiss";
 
 function HitCover({ hit }: { hit: OpenLibrarySearchHit }) {
   if (!hit.coverUrl) {
@@ -39,6 +39,10 @@ export default function OpenLibrarySearch({
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   useDropdownDismiss(open, () => setOpen(false));
+  // Results arrive async, so re-place when the hit count changes.
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const up = useDropdownFlip(open, anchorRef, menuRef, hits.length);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Debounced search runs from the change handler (not an effect), so state
@@ -73,7 +77,10 @@ export default function OpenLibrarySearch({
 
   return (
     <div className="relative">
-      <div className="flex items-center gap-2 rounded-full border border-line bg-card px-4 py-2.5">
+      <div
+        ref={anchorRef}
+        className="flex items-center gap-2 rounded-full border border-line bg-card px-4 py-2.5"
+      >
         <Search className="h-4 w-4 shrink-0 text-ink-400" strokeWidth={2} />
         <input
           value={query}
@@ -107,7 +114,10 @@ export default function OpenLibrarySearch({
         <>
           <DismissBackdrop onClose={() => setOpen(false)} />
           <div
-            className="absolute inset-x-0 top-full z-10 mt-2 overflow-hidden rounded-2xl border border-line bg-card"
+            ref={menuRef}
+            className={`absolute inset-x-0 z-10 overflow-hidden rounded-2xl border border-line bg-card ${
+              up ? "bottom-full mb-2" : "top-full mt-2"
+            }`}
             style={{ boxShadow: "0 20px 44px -20px rgba(43,42,38,0.4)" }}
           >
           {hits.length > 0 ? (

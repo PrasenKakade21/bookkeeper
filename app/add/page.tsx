@@ -1,14 +1,16 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Barcode, Bookmark, Check, ChevronDown, LoaderCircle, Plus, X } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Barcode, Bookmark, BookOpen, Check, ChevronDown, CircleCheck, LoaderCircle, Package, Plus, ShoppingCart, TriangleAlert, X } from "lucide-react";
 import BackButton from "@/components/BackButton";
 import BarcodeScanner from "@/components/BarcodeScanner";
 import BookCover from "@/components/BookCover";
 import OpenLibrarySearch from "@/components/OpenLibrarySearch";
-import { OWNERSHIP_LABEL, STATUS_LABEL, type Book, type BookStatus, type Ownership } from "@/data/books";
+import { DismissBackdrop, useDropdownDismiss, useDropdownFlip } from "@/components/useDropdownDismiss";
+import { OWNERSHIP_LABEL, STATUS_LABEL, findDuplicates, fromDateInputValue, hasLoan, toDateInputValue, type Book, type BookStatus, type Ownership } from "@/data/books";
 import { lookupByIsbn, type OpenLibrarySearchHit } from "@/lib/openlibrary";
 import { ensureLocalCover } from "@/lib/covers";
 import { previewCoverFor, useBooks } from "@/store/books";
@@ -28,16 +30,20 @@ const GENRES = [
   "Other",
 ];
 
-const READING_STATUSES: [BookStatus, string][] = [
-  ["want-to-read", STATUS_LABEL["want-to-read"]],
-  ["reading", STATUS_LABEL.reading],
-  ["read", STATUS_LABEL.read],
+// Same pill pickers as the book details page (StatusEditor): icons,
+// selected checkmarks and card-styled menus instead of native selects.
+const READING_PICK_OPTIONS: { key: BookStatus; icon: typeof BookOpen }[] = [
+  { key: "want-to-read", icon: Bookmark },
+  { key: "reading", icon: BookOpen },
+  { key: "read", icon: BookOpen },
 ];
 
-const OWNERSHIP_OPTIONS: [Ownership | "", string][] = [
-  ["", "Neither (borrowed, etc.)"],
-  ["owned", OWNERSHIP_LABEL.owned],
-  ["want-to-buy", OWNERSHIP_LABEL["want-to-buy"]],
+const OWNERSHIP_PICK_OPTIONS: { key: Ownership | ""; icon: typeof Package }[] = [
+  { key: "owned", icon: Package },
+  { key: "want-to-buy", icon: ShoppingCart },
+  { key: "lent", icon: ArrowUpRight },
+  { key: "borrowed", icon: ArrowDownLeft },
+  { key: "", icon: X },
 ];
 
 function Field({
@@ -60,7 +66,7 @@ const inputCls =
 
 export default function AddBookPage() {
   const router = useRouter();
-  const { addBook } = useBooks();
+  const { books, addBook } = useBooks();
 
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
@@ -68,6 +74,18 @@ export default function AddBookPage() {
   const [genre, setGenre] = useState("Fiction");
   const [status, setStatus] = useState<BookStatus>("want-to-read");
   const [ownership, setOwnership] = useState<Ownership | "">("");
+  const [loanName, setLoanName] = useState("");
+  const [loanDate, setLoanDate] = useState("");
+  const [loanReturnBy, setLoanReturnBy] = useState("");
+  const [openPicker, setOpenPicker] = useState<"reading" | "ownership" | null>(null);
+  useDropdownDismiss(openPicker !== null, () => setOpenPicker(null));
+  // Flip either menu above its pill when it would overflow the viewport bottom.
+  const readingAnchorRef = useRef<HTMLButtonElement>(null);
+  const readingMenuRef = useRef<HTMLUListElement>(null);
+  const readingUp = useDropdownFlip(openPicker === "reading", readingAnchorRef, readingMenuRef);
+  const ownershipAnchorRef = useRef<HTMLButtonElement>(null);
+  const ownershipMenuRef = useRef<HTMLUListElement>(null);
+  const ownershipUp = useDropdownFlip(openPicker === "ownership", ownershipAnchorRef, ownershipMenuRef);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [sourceYear, setSourceYear] = useState<number | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -75,6 +93,11 @@ export default function AddBookPage() {
   const [scannedIsbn, setScannedIsbn] = useState<string | null>(null);
 
   const canSave = title.trim().length > 0;
+  // Warn — never block — when this title/author already sits on the shelf.
+  const duplicates = useMemo(
+    () => findDuplicates(books, title, author),
+    [books, title, author],
+  );
   // Only hand next/image a real http(s) URL — anything else falls back to
   // the typographic cover instead of throwing an invalid-src runtime error.
   const isRemoteCover = !!coverUrl && /^https?:\/\//.test(coverUrl);
@@ -103,14 +126,34 @@ export default function AddBookPage() {
     setSourceYear(hit.firstPublishYear);
   };
 
+  const selectOwnership = (next: Ownership | "") => {
+    setOpenPicker(null);
+    setOwnership(next);
+    if (hasLoan(next === "" ? undefined : next)) {
+      // Brand-new loan: today is the sensible default date.
+      // Handler-only (called from the ownership pick onClick).
+      // eslint-disable-next-line react-hooks/purity
+      if (!loanDate) setLoanDate(toDateInputValue(Date.now()));
+    } else {
+      setLoanName("");
+      setLoanDate("");
+      setLoanReturnBy("");
+    }
+  };
+
   const save = () => {
     if (!canSave) return;
     const totalPages = Math.max(0, parseInt(pages.replace(/[^0-9]/g, ""), 10) || 0);
+    const isLoan = hasLoan(ownership === "" ? undefined : ownership);
+    const name = loanName.trim();
     addBook({
       title,
       author,
       status,
       ownership: ownership === "" ? undefined : ownership,
+      loanName: isLoan && name !== "" ? name : undefined,
+      loanDate: isLoan ? fromDateInputValue(loanDate) : undefined,
+      loanReturnBy: isLoan ? fromDateInputValue(loanReturnBy) : undefined,
       genre,
       totalPages,
       coverUrl: coverUrl ?? undefined,
@@ -297,49 +340,198 @@ export default function AddBookPage() {
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Reading">
-                <span className="relative block">
-                  <Bookmark className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" strokeWidth={1.9} />
-                  <select
-                    value={status}
-                    onChange={(e) => setStatus(e.target.value as BookStatus)}
+              <div>
+                <span className="mb-1.5 block text-[13px] font-medium text-ink-900">
+                  Reading
+                </span>
+                <div className="relative">
+                  <button
+                    ref={readingAnchorRef}
+                    onClick={() => setOpenPicker((v) => (v === "reading" ? null : "reading"))}
+                    aria-expanded={openPicker === "reading"}
+                    aria-haspopup="listbox"
                     aria-label="Reading status"
-                    className={`${inputCls} appearance-none pl-11 pr-10`}
+                    className="flex w-full items-center gap-2 rounded-2xl border border-line bg-card px-4 py-3 text-[14px] font-medium text-ink-900 transition-colors hover:bg-cream-100"
                   >
-                    {READING_STATUSES.map(([key, label]) => (
-                      <option key={key} value={key}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" strokeWidth={2} />
-                </span>
-              </Field>
+                    <CircleCheck className="h-4 w-4 shrink-0 text-forest-600" strokeWidth={2} />
+                    <span className="flex-1 truncate text-left">{STATUS_LABEL[status]}</span>
+                    <ChevronDown className={`h-4 w-4 shrink-0 text-ink-400 transition-transform ${openPicker === "reading" ? "rotate-180" : ""}`} strokeWidth={2} />
+                  </button>
 
-              <Field label="Ownership">
-                <span className="relative block">
-                  <select
-                    value={ownership}
-                    onChange={(e) => setOwnership(e.target.value as Ownership | "")}
-                    aria-label="Ownership"
-                    className={`${inputCls} appearance-none pr-10`}
-                  >
-                    {OWNERSHIP_OPTIONS.map(([key, label]) => (
-                      <option key={label} value={key}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" strokeWidth={2} />
+                  {openPicker === "reading" ? (
+                    <>
+                      <DismissBackdrop onClose={() => setOpenPicker(null)} />
+                      <ul
+                        ref={readingMenuRef}
+                        role="listbox"
+                        aria-label="Reading status"
+                        className={`absolute left-0 z-10 w-52 overflow-hidden rounded-2xl border border-line bg-card py-1.5 ${
+                          readingUp ? "bottom-full mb-2" : "top-full mt-2"
+                        }`}
+                        style={{ boxShadow: "0 20px 44px -20px rgba(43,42,38,0.4)" }}
+                      >
+                        {READING_PICK_OPTIONS.map(({ key, icon: Icon }) => {
+                          const selected = key === status;
+                          return (
+                            <li key={key}>
+                              <button
+                                role="option"
+                                aria-selected={selected}
+                                onClick={() => {
+                                  setStatus(key);
+                                  setOpenPicker(null);
+                                }}
+                                className={`flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-[13.5px] transition-colors ${
+                                  selected ? "bg-cream-100 font-semibold text-ink-900" : "text-ink-600 hover:bg-cream-100"
+                                }`}
+                              >
+                                <Icon className="h-4 w-4 shrink-0" strokeWidth={1.9} />
+                                <span className="flex-1">{STATUS_LABEL[key]}</span>
+                                {selected ? <Check className="h-4 w-4 text-forest-600" strokeWidth={2.2} /> : null}
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+
+              <div>
+                <span className="mb-1.5 block text-[13px] font-medium text-ink-900">
+                  Ownership
                 </span>
-              </Field>
+                <div className="relative">
+                  <button
+                    ref={ownershipAnchorRef}
+                    onClick={() => setOpenPicker((v) => (v === "ownership" ? null : "ownership"))}
+                    aria-expanded={openPicker === "ownership"}
+                    aria-haspopup="listbox"
+                    aria-label="Ownership"
+                    className="flex w-full items-center gap-2 rounded-2xl border border-line bg-card px-4 py-3 text-[14px] font-medium text-ink-900 transition-colors hover:bg-cream-100"
+                  >
+                    <Package className="h-4 w-4 shrink-0 text-forest-600" strokeWidth={2} />
+                    <span className="flex-1 truncate text-left">
+                      {ownership === "" ? "Neither" : OWNERSHIP_LABEL[ownership]}
+                    </span>
+                    <ChevronDown className={`h-4 w-4 shrink-0 text-ink-400 transition-transform ${openPicker === "ownership" ? "rotate-180" : ""}`} strokeWidth={2} />
+                  </button>
+
+                  {openPicker === "ownership" ? (
+                    <>
+                      <DismissBackdrop onClose={() => setOpenPicker(null)} />
+                      <ul
+                        ref={ownershipMenuRef}
+                        role="listbox"
+                        aria-label="Ownership"
+                        className={`absolute right-0 z-10 w-52 overflow-hidden rounded-2xl border border-line bg-card py-1.5 ${
+                          ownershipUp ? "bottom-full mb-2" : "top-full mt-2"
+                        }`}
+                        style={{ boxShadow: "0 20px 44px -20px rgba(43,42,38,0.4)" }}
+                      >
+                        {OWNERSHIP_PICK_OPTIONS.map(({ key, icon: Icon }) => {
+                          const selected = key === ownership;
+                          const label = key === "" ? "Neither" : OWNERSHIP_LABEL[key];
+                          return (
+                            <li key={label}>
+                              <button
+                                role="option"
+                                aria-selected={selected}
+                                onClick={() => selectOwnership(key)}
+                                className={`flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-[13.5px] transition-colors ${
+                                  selected ? "bg-cream-100 font-semibold text-ink-900" : "text-ink-600 hover:bg-cream-100"
+                                }`}
+                              >
+                                <Icon className="h-4 w-4 shrink-0" strokeWidth={1.9} />
+                                <span className="flex-1">{label}</span>
+                                {selected ? <Check className="h-4 w-4 text-forest-600" strokeWidth={2.2} /> : null}
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </>
+                  ) : null}
+                </div>
+              </div>
             </div>
+
+            {hasLoan(ownership === "" ? undefined : ownership) ? (
+              <div className="rounded-2xl border border-line bg-card p-3.5">
+                <p className="text-[13px] font-medium text-ink-900">
+                  {ownership === "lent" ? "Who did you lend it to?" : "Who lent it to you?"}
+                </p>
+                <div className="mt-2.5 flex flex-col gap-3">
+                  <Field label={ownership === "lent" ? "Lent to" : "Borrowed from"}>
+                    <input
+                      value={loanName}
+                      onChange={(e) => setLoanName(e.target.value)}
+                      placeholder="Name"
+                      aria-label={ownership === "lent" ? "Lent to" : "Borrowed from"}
+                      autoComplete="off"
+                      className={inputCls}
+                    />
+                  </Field>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Date">
+                      <input
+                        type="date"
+                        value={loanDate}
+                        onChange={(e) => setLoanDate(e.target.value)}
+                        aria-label="Loan date"
+                        className={inputCls}
+                      />
+                    </Field>
+                    <Field label="Return by">
+                      <input
+                        type="date"
+                        value={loanReturnBy}
+                        onChange={(e) => setLoanReturnBy(e.target.value)}
+                        aria-label="Return by date (optional)"
+                        className={inputCls}
+                      />
+                    </Field>
+                  </div>
+                </div>
+              </div>
+            ) : null}
 
             {!canSave ? (
               <p className="flex items-center gap-1.5 text-[12.5px] text-ink-400">
                 <Plus className="h-3.5 w-3.5" strokeWidth={2} />
                 Give your book a title to save it.
               </p>
+            ) : null}
+            {duplicates.length > 0 ? (
+              <div
+                role="status"
+                className="rounded-2xl border border-[#d8c49a] bg-[#faf4e6] px-4 py-3.5 dark:border-[#6b5d3f] dark:bg-[#2e2a20]"
+              >
+                <p className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink-900">
+                  <TriangleAlert className="h-4 w-4 shrink-0 text-[#9a7a2e] dark:text-[#d3b25f]" strokeWidth={2} />
+                  {duplicates.length === 1
+                    ? "This book may already be on your shelf"
+                    : "These books may already be on your shelf"}
+                </p>
+                <ul className="mt-2 flex flex-col gap-1.5">
+                  {duplicates.slice(0, 3).map((d) => (
+                    <li key={d.id} className="text-[13px] text-ink-600">
+                      <Link
+                        href={`/book/${d.id}`}
+                        className="font-medium text-forest-700 hover:text-forest-800 hover:underline dark:text-[#9db8a1]"
+                      >
+                        {d.title}
+                      </Link>
+                      {d.author ? <span> · {d.author}</span> : null}
+                      <span className="text-ink-400"> · {STATUS_LABEL[d.status]}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-[12.5px] text-ink-400">
+                  Tap a title to open it, or save anyway if this is a different edition.
+                </p>
+              </div>
             ) : null}
             <button
               onClick={save}

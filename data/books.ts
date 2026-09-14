@@ -134,6 +134,90 @@ export function toDateInputValue(ms: number | undefined): string {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
+/** Start of the local day containing `ts` (midnight). */
+function startOfToday(ts: number): number {
+  const d = new Date(ts);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/** True when a lent/borrowed book is past its return-by date. */
+export function isOverdue(book: Pick<Book, "ownership" | "loanReturnBy">, now = Date.now()): boolean {
+  if (!hasLoan(book.ownership) || book.loanReturnBy == null || !Number.isFinite(book.loanReturnBy)) {
+    return false;
+  }
+  return book.loanReturnBy < startOfToday(now);
+}
+
+/** True when the return-by date is within `withinDays` (and not yet overdue). */
+export function isDueSoon(
+  book: Pick<Book, "ownership" | "loanReturnBy">,
+  now = Date.now(),
+  withinDays = 3,
+): boolean {
+  if (!hasLoan(book.ownership) || book.loanReturnBy == null || !Number.isFinite(book.loanReturnBy)) {
+    return false;
+  }
+  const today = startOfToday(now);
+  const diff = book.loanReturnBy - today;
+  return diff >= 0 && diff <= withinDays * 86_400_000;
+}
+
+/** Whole days past the return-by date (0 when not overdue). */
+export function overdueDays(
+  book: Pick<Book, "ownership" | "loanReturnBy">,
+  now = Date.now(),
+): number {
+  if (!isOverdue(book, now) || book.loanReturnBy == null) return 0;
+  return Math.max(
+    1,
+    Math.round((startOfToday(now) - startOfToday(book.loanReturnBy)) / 86_400_000),
+  );
+}
+
+/** 0–1 reading progress (0 when the page count is unknown). */
+export function getBookProgress(
+  book: Pick<Book, "currentPage" | "totalPages">,
+): number {
+  if (!book.totalPages || book.totalPages <= 0) return 0;
+  return Math.min(1, Math.max(0, book.currentPage / book.totalPages));
+}
+
+/**
+ * Normalise a title/author for duplicate comparison: lowercase, collapse
+ * whitespace, drop punctuation (so "Harry Potter!" matches "harry potter").
+ */
+function normTitleAuthor(v: string): string {
+  return v
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Books already on the shelf that look like the title/author being added.
+ * Exact title+author matches come first, then title-only matches (e.g. a
+ * different edition or a blank author field). Empty titles never match.
+ */
+export function findDuplicates(
+  list: Book[],
+  title: string,
+  author: string,
+): Book[] {
+  const t = normTitleAuthor(title);
+  if (!t) return [];
+  const a = normTitleAuthor(author);
+  const exact: Book[] = [];
+  const titleOnly: Book[] = [];
+  for (const b of list) {
+    if (normTitleAuthor(b.title) !== t) continue;
+    if (a && normTitleAuthor(b.author) === a) exact.push(b);
+    else titleOnly.push(b);
+  }
+  return [...exact, ...titleOnly];
+}
+
 /** Epoch ms (local midnight) from a "yyyy-mm-dd" date input; undefined when blank. */
 export function fromDateInputValue(v: string): number | undefined {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.trim());

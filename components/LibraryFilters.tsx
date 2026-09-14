@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -10,7 +10,7 @@ import {
   Package,
   ShoppingCart,
 } from "lucide-react";
-import { DismissBackdrop, useDropdownDismiss } from "./useDropdownDismiss";
+import { DismissBackdrop, useDropdownDismiss, useDropdownFlip } from "./useDropdownDismiss";
 import {
   OWNERSHIP_LABEL,
   STATUS_LABEL,
@@ -63,9 +63,13 @@ function Dropdown({
   onToggle: () => void;
   children: React.ReactNode;
 }) {
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLUListElement>(null);
+  const up = useDropdownFlip(open, anchorRef, menuRef);
   return (
     <div className="relative flex-1">
       <button
+        ref={anchorRef}
         onClick={onToggle}
         aria-expanded={open}
         aria-haspopup="listbox"
@@ -87,9 +91,12 @@ function Dropdown({
         <>
           <DismissBackdrop onClose={onToggle} />
           <ul
+            ref={menuRef}
             role="listbox"
             aria-label={id}
-            className="absolute left-0 top-full z-10 mt-2 max-h-64 w-full min-w-44 overflow-auto rounded-2xl border border-line bg-card py-1.5"
+            className={`absolute left-0 z-10 max-h-64 w-full min-w-44 overflow-auto rounded-2xl border border-line bg-card py-1.5 ${
+              up ? "bottom-full mb-2" : "top-full mt-2"
+            }`}
             style={{ boxShadow: "0 20px 44px -20px rgba(43,42,38,0.4)" }}
           >
             {children}

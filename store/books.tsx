@@ -42,6 +42,12 @@ export interface NewBookInput {
   author: string;
   status: BookStatus;
   ownership?: Ownership;
+  /** Who the book was lent to / borrowed from (only for lent/borrowed). */
+  loanName?: string;
+  /** Epoch ms the book changed hands (only for lent/borrowed). */
+  loanDate?: number;
+  /** Epoch ms it should be back by (only for lent/borrowed). */
+  loanReturnBy?: number;
   genre: string;
   totalPages: number;
   coverUrl?: string;
@@ -258,8 +264,17 @@ export function BooksProvider({ children }: { children: ReactNode }) {
           const backup = readLocalStorageBackup();
           const initialBooks = normalizeLegacyBooks(backup.books ?? []);
           // An imported ledger brings its own sessions (possibly none);
-          // a fresh install starts empty.
-          const initialSessions = backup.books ? backup.sessions : [];
+          // a fresh install starts empty. Legacy sessions predate createdAt:
+          // backfill it from append order (oldest first) so newest-first
+          // display and all later sorts stay correct. Real timestamps dwarf
+          // these indices, so legacy rows always sort below newer sessions.
+          const initialSessions = (backup.books ? backup.sessions : []).map((s, i) => ({
+            ...s,
+            createdAt:
+              typeof s.createdAt === "number" && Number.isFinite(s.createdAt)
+                ? s.createdAt
+                : i,
+          }));
           const initialActive = backup.books ? backup.active : null;
           for (const b of initialBooks) {
             try {
@@ -334,6 +349,9 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       author: input.author.trim() || "Unknown",
       status: input.status,
       ownership: input.ownership,
+      loanName: input.loanName,
+      loanDate: input.loanDate,
+      loanReturnBy: input.loanReturnBy,
       genre: input.genre || "Fiction",
       totalPages: Math.max(0, Math.floor(input.totalPages) || 0),
       currentPage:
@@ -496,7 +514,9 @@ export function BooksProvider({ children }: { children: ReactNode }) {
     (bookId: string) =>
       sessions
         .filter((s) => s.bookId === bookId)
-        .sort((a, b) => b.createdAt - a.createdAt),
+        // NaN-proof: legacy sessions can carry undefined createdAt, which
+        // otherwise compares as equal and keeps oldest-first storage order.
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
     [sessions],
   );
 

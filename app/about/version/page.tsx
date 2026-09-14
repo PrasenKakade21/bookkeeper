@@ -1,5 +1,32 @@
 import BackButton from "@/components/BackButton";
 
+const NOTES = [
+  {
+    title: "Reading sessions take centre stage",
+    body: "Timed sessions with live progress, end-of-session page and minute capture, and a full history per book — plus a guided walkthrough in How to Use.",
+  },
+  {
+    title: "A proper How to Use guide",
+    body: "Tabbed, bite-size guides for adding books, shelving, sessions, lending and sync — with miniature replicas of the real buttons and cards.",
+  },
+  {
+    title: "Privacy policy",
+    body: "An honest, plain-language policy under About: what is stored, where it lives, who else sees it, and how deletion works.",
+  },
+  {
+    title: "Reading + ownership, tracked separately",
+    body: "Every book now has a reading status and an ownership state, with lending notes (who, when, return-by) shown at a glance in the library.",
+  },
+  {
+    title: "Dark mode and accents",
+    body: "A warm dark theme plus five accent colours — forest, terracotta, ocean, plum and amber — from Profile → Settings.",
+  },
+  {
+    title: "Library views and offline covers",
+    body: "List, grid and cover-wall views, combined reading/ownership filters, and covers cached on-device so the shelf works offline.",
+  },
+];
+
 export default function VersionPage() {
   return (
     <div className="flex min-h-dvh justify-center bg-cream-100">
@@ -14,17 +41,42 @@ export default function VersionPage() {
           </div>
 
           <section
-            aria-label="Version info"
+            aria-label="Current version"
             className="mt-6 rounded-3xl border border-line bg-card px-4 py-4"
             style={{ boxShadow: "0 12px 32px -24px rgba(43,42,38,0.3)" }}
           >
             <p className="font-serif-display text-[16px] font-semibold text-ink-900">
-              Bookkeeper 0.1.0
+              Bookkeeper 0.6.0
             </p>
             <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-600">
-              Release notes and build details will live here.
+              Offline-first and private by default — your library lives on your device and syncs
+              to the cloud only when you sign in.
             </p>
           </section>
+
+          <section aria-label="Release notes" className="mt-3 flex flex-col gap-3">
+            <h2 className="font-serif-display mt-2 px-1 text-[16px] font-semibold text-ink-900">
+              What&apos;s new in 0.6.0
+            </h2>
+            {NOTES.map((n, i) => (
+              <article
+                key={n.title}
+                aria-label={n.title}
+                className="rounded-3xl border border-line bg-card px-4 py-4"
+                style={{ boxShadow: "0 12px 32px -24px rgba(43,42,38,0.3)" }}
+              >
+                <h3 className="text-[14px] font-semibold text-ink-900">
+                  <span className="mr-2 tabular-nums text-ink-400">{i + 1}.</span>
+                  {n.title}
+                </h3>
+                <p className="mt-1.5 text-[13px] leading-relaxed text-ink-600">{n.body}</p>
+              </article>
+            ))}
+          </section>
+
+          <p className="font-serif-display mt-5 text-center text-[13px] italic text-ink-400">
+            More books. A calmer mind.
+          </p>
         </main>
       </div>
     </div>

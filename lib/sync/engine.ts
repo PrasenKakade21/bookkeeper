@@ -55,6 +55,19 @@ function writeMarks(marks: SyncMarks): void {
   }
 }
 
+/**
+ * Forget sync position (account deleted or switched). The next sign-in
+ * re-syncs from scratch so a new account never inherits the old one's
+ * high-water marks and strands local rows.
+ */
+export function clearMarks(): void {
+  try {
+    window.localStorage.removeItem(MARKS_KEY);
+  } catch {
+    // Nothing to forget.
+  }
+}
+
 export interface SyncOutcome {
   pushedBooks: number;
   pushedSessions: number;
