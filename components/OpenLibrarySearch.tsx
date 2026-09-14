@@ -1,13 +1,16 @@
 "use client";
 
 import { useRef, useState } from "react";
-import Image from "next/image";
 import { BookOpenText, LoaderCircle, Search, X } from "lucide-react";
 import { searchLibraryBooks, type OpenLibrarySearchHit } from "@/lib/openlibrary";
+import { useLocalCover } from "@/lib/covers";
 import { DismissBackdrop, useDropdownDismiss, useDropdownFlip } from "./useDropdownDismiss";
 
 function HitCover({ hit }: { hit: OpenLibrarySearchHit }) {
-  if (!hit.coverUrl) {
+  // Same on-device cache as the library covers: a hit the user picks is
+  // already stored locally, and while the photo downloads the icon stands in.
+  const src = useLocalCover(hit.coverUrl);
+  if (!src) {
     return (
       <span className="flex h-[64px] w-[46px] shrink-0 items-center justify-center rounded-[7px] border border-line bg-cream-100 text-ink-400">
         <BookOpenText className="h-4 w-4" strokeWidth={1.7} />
@@ -16,13 +19,14 @@ function HitCover({ hit }: { hit: OpenLibrarySearchHit }) {
   }
   return (
     <span className="block h-[64px] w-[46px] shrink-0 overflow-hidden rounded-[7px] border border-line bg-cream-100">
-      <Image
-        src={hit.coverUrl}
+      <img
+        src={src}
         alt=""
         width={46}
         height={64}
         className="h-full w-full object-cover"
         loading="lazy"
+        draggable={false}
       />
     </span>
   );

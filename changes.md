@@ -1,5 +1,25 @@
 # Changes
 
+## Stats revamp
+- The monthly finishes chart now has a 'Books finished per month' heading so it's clear what the bars show.
+- The monthly finishes chart now shows the book count above each month's bar (peak month highlighted), replacing the single floating tooltip.
+- The rhythm chart now runs Sunday-first, with the peak-day caption using full day names.
+- The year view shows all weeks of the year at once, with weeks that haven't happened yet in grey and excluded from drill-down.
+- The selected week cube shows its page count in a small label floating just above it.
+- The year view shows pages per week as a GitHub-style grid of week cubes (darker green = more pages, dot = finished a book), still tappable to drill into any week.
+- Stats now opens with a hero summary (pages read, books finished, change vs the previous period), grouped Volume/Consistency tiles, personal records, a 16-week consistency heatmap, weekday rhythm, per-book breakdown, genre shares, and all-time totals; charts are tappable to drill into any day or week, with finish markers on standout days.
+
+## Edit books
+- The edit page now has the same Open Library search as the add page, prefilling title, author, pages, publish year, and cover from a picked result.
+- Books can now be edited from the detail page (pencil button): title, author, pages, publish year, genre, and cover, with progress kept inside the book when the page count shrinks.
+
+## Library import (Goodreads / StoryGraph)
+- Books showing their typographic cover now offer a "Fetch cover from Open Library" button on the detail page, with retry when no cover is found yet.
+- Cover downloads now wait longer (30s upstream timeout) and retry once after a breather instead of giving up for the session; genuinely missing covers fail fast without a retry, and search-result covers use the same on-device cache so picked books arrive with their cover already stored.
+- Imports now fetch book covers from Open Library (instant for books with an ISBN, title/author search otherwise, with an opt-out checkbox); dead cover URLs are remembered per session so they don't refetch on every library visit.
+- Moved the import entry from the Add page to the Profile options list, since it's a once-or-twice action.
+- Added CSV library import: pick a Goodreads or StoryGraph export, preview what will land (with already-on-shelf books flagged), then bulk-import with a progress bar. Ratings, reviews, finish years, and read counts don't transfer and the preview says so; everything arrives as physical books and duplicates are skipped.
+
 ## More ebook formats (Kindle, FB2, TXT)
 - Ebooks now accept DRM-free Kindle files (.mobi/.azw/.azw3), FictionBook (.fb2), and plain text (.txt) alongside EPUB/PDF, with the same reader chrome, chapter navigation, position resume, and auto-tracked sessions. Protected Kindle files (DRM/KFX) are detected and explain the Calibre-to-EPUB path instead of failing silently.
 - The attach button on the Add page stacks every supported format under the label.

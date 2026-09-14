@@ -96,6 +96,8 @@ interface BooksContextValue {
   /** How this run's library was first populated (null until ready). */
   dataSource: LibrarySource;
   addBook: (input: NewBookInput) => Promise<Book>;
+  /** Bulk insert for library imports (one state update + progress). */
+  bulkAddBooks: (inputs: BulkBookInput[], onProgress?: (done: number, total: number) => void) => Promise<Book[]>;
   updateBook: (id: string, patch: Partial<Book>) => Promise<void>;
   /** Permanently delete a book and its sessions (local + cloud). */
   deleteBook: (id: string) => Promise<void>;
@@ -130,6 +132,48 @@ export function previewCoverFor(title: string, author: string): Book["cover"] {
     ...palette,
     motif: AUTO_MOTIFS[title.length % AUTO_MOTIFS.length],
     smallCapsTop: (author.trim() || "Unknown").slice(0, 24),
+  };
+}
+
+/** Extra per-book overrides for bulk imports (ordering, dates). */
+export interface BulkBookInput extends NewBookInput {
+  addedAt?: string;
+  addedOrder?: number;
+  finishedMonth?: number;
+}
+
+/** Shared construction for single adds and bulk imports. */
+function buildBookFromInput(
+  input: NewBookInput,
+  overrides: { addedAt: string; addedOrder: number; finishedMonth?: number },
+): Book {
+  const title = input.title.trim();
+  const palette = AUTO_COVERS[(title.length + input.author.length) % AUTO_COVERS.length];
+  return {
+    id: newId(),
+    title,
+    author: input.author.trim() || "Unknown",
+    status: input.status,
+    ownership: input.ownership,
+    kind: input.kind ?? "physical",
+    localFileId: input.kind === "ebook" ? input.localFileId : undefined,
+    loanName: input.loanName,
+    loanDate: input.loanDate,
+    loanReturnBy: input.loanReturnBy,
+    genre: input.genre || "Fiction",
+    totalPages: Math.max(0, Math.floor(input.totalPages) || 0),
+    currentPage:
+      input.status === "read" ? Math.max(0, Math.floor(input.totalPages) || 0) : 0,
+    addedAt: overrides.addedAt,
+    addedOrder: overrides.addedOrder,
+    finishedMonth: overrides.finishedMonth,
+    coverUrl: input.coverUrl,
+    publishYear: input.publishYear ?? null,
+    cover: {
+      ...palette,
+      motif: AUTO_MOTIFS[title.length % AUTO_MOTIFS.length],
+      smallCapsTop: (input.author.trim() || "Unknown").slice(0, 24),
+    },
   };
 }
 
@@ -345,35 +389,11 @@ export function BooksProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const addBook = useCallback(async (input: NewBookInput): Promise<Book> => {
-    const title = input.title.trim();
-    const palette = AUTO_COVERS[(title.length + input.author.length) % AUTO_COVERS.length];
-    const book: Book = {
-      id: newId(),
-      title,
-      author: input.author.trim() || "Unknown",
-      status: input.status,
-      ownership: input.ownership,
-      kind: input.kind ?? "physical",
-      localFileId: input.kind === "ebook" ? input.localFileId : undefined,
-      loanName: input.loanName,
-      loanDate: input.loanDate,
-      loanReturnBy: input.loanReturnBy,
-      genre: input.genre || "Fiction",
-      totalPages: Math.max(0, Math.floor(input.totalPages) || 0),
-      currentPage:
-        input.status === "read" ? Math.max(0, Math.floor(input.totalPages) || 0) : 0,
+    const book = buildBookFromInput(input, {
       addedAt: "Just now",
       addedOrder: Date.now(),
-      finishedMonth:
-        input.status === "read" ? new Date().getMonth() : undefined,
-      coverUrl: input.coverUrl,
-      publishYear: input.publishYear ?? null,
-      cover: {
-        ...palette,
-        motif: AUTO_MOTIFS[title.length % AUTO_MOTIFS.length],
-        smallCapsTop: (input.author.trim() || "Unknown").slice(0, 24),
-      },
-    };
+      finishedMonth: input.status === "read" ? new Date().getMonth() : undefined,
+    });
     setBooks((prev) => [...prev, book]);
     if (dbAvailable.current) {
       try {
@@ -384,6 +404,45 @@ export function BooksProvider({ children }: { children: ReactNode }) {
     }
     return book;
   }, []);
+
+  /**
+   * Bulk insert for library imports: one state update, sequential row
+   * writes with periodic yields so the progress bar paints on large files.
+   * Sync picks the rows up via updated_at like any other add.
+   */
+  const bulkAddBooks = useCallback(
+    async (
+      inputs: BulkBookInput[],
+      onProgress?: (done: number, total: number) => void,
+    ): Promise<Book[]> => {
+      const books = inputs.map((input) =>
+        buildBookFromInput(input, {
+          addedAt: input.addedAt ?? "Just now",
+          addedOrder: input.addedOrder ?? Date.now(),
+          finishedMonth:
+            input.finishedMonth ?? (input.status === "read" ? new Date().getMonth() : undefined),
+        }),
+      );
+      setBooks((prev) => [...prev, ...books]);
+      if (dbAvailable.current) {
+        for (let i = 0; i < books.length; i++) {
+          try {
+            await insertBook(books[i]);
+          } catch {
+            // State already updated; a reload re-reads the DB.
+          }
+          if (i % 20 === 0 || i === books.length - 1) {
+            onProgress?.(i + 1, books.length);
+            await new Promise((r) => setTimeout(r, 0));
+          }
+        }
+      } else {
+        onProgress?.(books.length, books.length);
+      }
+      return books;
+    },
+    [],
+  );
 
   const updateBook = useCallback(
     async (id: string, patch: Partial<Book>) => {
@@ -593,6 +652,7 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       dbError,
       dataSource,
       addBook,
+      bulkAddBooks,
       updateBook,
       deleteBook,
       enrichBook,
@@ -610,6 +670,7 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       ready,
       dbError,
       addBook,
+      bulkAddBooks,
       updateBook,
       deleteBook,
       enrichBook,

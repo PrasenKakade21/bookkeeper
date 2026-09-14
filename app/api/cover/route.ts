@@ -29,8 +29,14 @@ export async function GET(req: Request) {
   }
   try {
     const upstream = await fetch(target.toString(), {
-      signal: AbortSignal.timeout(15000),
+      // Slow networks need room: the client shows the typographic cover
+      // meanwhile, so waiting longer beats failing fast here.
+      signal: AbortSignal.timeout(30000),
     });
+    if (upstream.status === 404) {
+      // No cover exists for this URL — permanent, not worth a retry.
+      return NextResponse.json({ error: "Cover not found upstream." }, { status: 404 });
+    }
     if (!upstream.ok) {
       return NextResponse.json({ error: "Cover not found upstream." }, { status: 502 });
     }

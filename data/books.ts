@@ -594,3 +594,289 @@ export function getRangeDaysActivity(
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Stats revamp: comparisons, records, rhythm, heatmap, per-book and lifetime.
+// All pure derivations from sessions + books — no new stored data.
+// ---------------------------------------------------------------------------
+
+/**
+ * The period immediately before `range`, for period-over-period deltas.
+ * week → the prior 7 days; month/custom → the prior calendar month;
+ * year → Jan 1 through today's date of the previous year (YTD parity).
+ */
+export function previousStatsRange(range: StatsRange, now = Date.now()): StatsRange {
+  if (range.key === "week") {
+    const end = range.start;
+    return { key: "week", start: end - 7 * DAY_MS, end, label: "Last week", days: 7 };
+  }
+  if (range.key === "year") {
+    const d = new Date(now);
+    const prevYear = d.getFullYear() - 1;
+    const start = new Date(prevYear, 0, 1).getTime();
+    const end = new Date(prevYear, d.getMonth(), d.getDate(), 23, 59, 59, 999).getTime() + 1;
+    const days = Math.max(1, Math.round((end - start) / DAY_MS));
+    return { key: "year", start, end, label: "Same time last year", days };
+  }
+  // month/custom: the calendar month before the range's month.
+  const s = new Date(range.start);
+  const start = new Date(s.getFullYear(), s.getMonth() - 1, 1).getTime();
+  const end = range.start;
+  const label = new Date(start).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+  const days = Math.max(1, Math.round((end - start) / DAY_MS));
+  return { key: "month", start, end, label, days };
+}
+
+/**
+ * Signed percent change ("+18%", "-12%", "±0%"), or null when the previous
+ * period has no baseline (delta chips hide instead of showing infinities).
+ */
+export function formatDelta(current: number, previous: number): string | null {
+  if (previous <= 0) return null;
+  const pct = Math.round(((current - previous) / previous) * 100);
+  if (pct === 0) return "±0%";
+  return pct > 0 ? `+${pct}%` : `${pct}%`;
+}
+
+/** Longest run of consecutive active days across all history. */
+export function getLongestStreak(sessions: ReadingSession[]): number {
+  const days = [...new Set(sessions.map((s) => startOfDayTs(s.createdAt)))].sort((a, b) => a - b);
+  let best = 0;
+  let run = 0;
+  let prev = -1;
+  for (const day of days) {
+    run = day === prev + DAY_MS ? run + 1 : 1;
+    best = Math.max(best, run);
+    prev = day;
+  }
+  return best;
+}
+
+export interface BestDay {
+  key: number; // start-of-day timestamp
+  pages: number;
+  minutes: number;
+}
+
+/** The single highest-pages day across all history (null when no sessions). */
+export function getBestDay(sessions: ReadingSession[]): BestDay | null {
+  if (sessions.length === 0) return null;
+  const byDay = new Map<number, BestDay>();
+  for (const s of sessions) {
+    const key = startOfDayTs(s.createdAt);
+    const slot = byDay.get(key) ?? { key, pages: 0, minutes: 0 };
+    slot.pages += Math.max(0, s.pages);
+    slot.minutes += Math.max(0, s.minutes);
+    byDay.set(key, slot);
+  }
+  let best: BestDay | null = null;
+  for (const slot of byDay.values()) {
+    if (!best || slot.pages > best.pages) best = slot;
+  }
+  return best;
+}
+
+export interface LongestSessionInfo {
+  minutes: number;
+  pages: number;
+  bookId: string;
+  createdAt: number;
+}
+
+/** The longest single session by minutes (null when no timed sessions). */
+export function getLongestSession(sessions: ReadingSession[]): LongestSessionInfo | null {
+  let best: LongestSessionInfo | null = null;
+  for (const s of sessions) {
+    if (s.minutes <= 0) continue;
+    if (!best || s.minutes > best.minutes) {
+      best = { minutes: s.minutes, pages: Math.max(0, s.pages), bookId: s.bookId, createdAt: s.createdAt };
+    }
+  }
+  return best;
+}
+
+export interface WeekdayPages {
+  weekday: string; // "Sun" … "Sat"
+  pages: number;
+}
+
+/** Pages aggregated by weekday (Sunday first) for the given sessions. */
+export function getWeekdayPages(sessions: ReadingSession[]): WeekdayPages[] {
+  const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const out = names.map((weekday) => ({ weekday, pages: 0 }));
+  for (const s of sessions) {
+    const idx = new Date(s.createdAt).getDay();
+    out[idx].pages += Math.max(0, s.pages);
+  }
+  return out;
+}
+
+export interface WeekActivity {
+  key: number; // Monday start-of-day timestamp
+  weekLabel: string; // "Sep 7"
+  pages: number;
+  minutes: number;
+  /** True for weeks after `now` — shown greyed out, never tappable. */
+  future?: boolean;
+}
+
+/**
+ * One cube per week (Monday-start) covering the range, for the year chart
+ * where 365 daily bars would be untappable. For the year range the whole
+ * calendar year is emitted, with not-yet-happened weeks flagged `future`.
+ */
+export function getWeeklyActivity(sessions: ReadingSession[], range: StatsRange): WeekActivity[] {
+  const out: WeekActivity[] = [];
+  const startDay = startOfDayTs(range.start);
+  const mondayOffset = (new Date(startDay).getDay() + 6) % 7;
+  for (let key = startDay - mondayOffset * DAY_MS; key < range.end; key += 7 * DAY_MS) {
+    out.push({
+      key,
+      weekLabel: new Date(key).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+      pages: 0,
+      minutes: 0,
+    });
+  }
+  const byWeek = new Map(out.map((w) => [w.key, w]));
+  for (const s of sessions) {
+    const day = startOfDayTs(s.createdAt);
+    const monday = day - ((new Date(day).getDay() + 6) % 7) * DAY_MS;
+    const slot = byWeek.get(monday);
+    if (slot) {
+      slot.pages += Math.max(0, s.pages);
+      slot.minutes += Math.max(0, s.minutes);
+    }
+  }
+  // Year view shows the whole calendar year at once: pad with the
+  // not-yet-happened weeks so all 52/53 Monday slots render (greyed out).
+  if (range.key === "year" && out.length > 0) {
+    const yearEnd = new Date(new Date(range.start).getFullYear() + 1, 0, 1).getTime();
+    for (let key = out[out.length - 1].key + 7 * DAY_MS; key < yearEnd; key += 7 * DAY_MS) {
+      const slot: WeekActivity = {
+        key,
+        weekLabel: new Date(key).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+        pages: 0,
+        minutes: 0,
+        future: true,
+      };
+      out.push(slot);
+      byWeek.set(key, slot);
+    }
+  }
+  return out;
+}
+
+export interface BookRangeStat {
+  bookId: string;
+  pages: number;
+  minutes: number;
+  finished: boolean;
+}
+
+/**
+ * Per-book pages/minutes inside the range, with the same added-as-read
+ * no-double-count rule as getPagesInRange. Sorted most pages first.
+ */
+export function getBookPagesInRange(
+  books: Book[],
+  sessions: ReadingSession[],
+  range: StatsRange,
+): BookRangeStat[] {
+  const inRange = sessionsInRange(sessions, range);
+  const finishedIds = new Set(finishedBooksInRange(books, sessions, range).map((b) => b.id));
+  const byBook = new Map<string, BookRangeStat>();
+  for (const s of inRange) {
+    const slot = byBook.get(s.bookId) ?? { bookId: s.bookId, pages: 0, minutes: 0, finished: false };
+    slot.pages += Math.max(0, s.pages);
+    slot.minutes += Math.max(0, s.minutes);
+    byBook.set(s.bookId, slot);
+  }
+  for (const b of finishedBooksInRange(books, sessions, range)) {
+    const slot = byBook.get(b.id);
+    if (!slot) {
+      byBook.set(b.id, { bookId: b.id, pages: Math.max(0, b.totalPages), minutes: 0, finished: true });
+    }
+  }
+  for (const slot of byBook.values()) {
+    slot.finished = finishedIds.has(slot.bookId);
+  }
+  return [...byBook.values()].sort((a, b) => b.pages - a.pages);
+}
+
+export interface PaceStats {
+  /** Rounded pages/hour across timed sessions (0 when none). */
+  pagesPerHour: number;
+  /** Rounded average session length in minutes. */
+  avgSessionMinutes: number;
+}
+
+/** Reading pace inside the given (already ranged) sessions. */
+export function getPaceStats(inRange: ReadingSession[]): PaceStats {
+  if (inRange.length === 0) return { pagesPerHour: 0, avgSessionMinutes: 0 };
+  const totalMinutes = inRange.reduce((sum, s) => sum + Math.max(0, s.minutes), 0);
+  const timed = inRange.filter((s) => s.minutes > 0);
+  const timedMinutes = timed.reduce((sum, s) => sum + Math.max(0, s.minutes), 0);
+  const timedPages = timed.reduce((sum, s) => sum + Math.max(0, s.pages), 0);
+  return {
+    pagesPerHour: timedMinutes > 0 ? Math.round((timedPages / timedMinutes) * 60) : 0,
+    avgSessionMinutes: Math.round(totalMinutes / inRange.length),
+  };
+}
+
+export interface HeatmapDay {
+  key: number; // start-of-day timestamp
+  pages: number;
+}
+
+export interface HeatmapData {
+  /** Oldest-first days ending today (max `days` entries). */
+  days: HeatmapDay[];
+  /** Empty cells to prepend so the first column starts on Monday. */
+  padStart: number;
+}
+
+/** Last `days` days of activity for the consistency heatmap. */
+export function getHeatmapDays(
+  sessions: ReadingSession[],
+  days = 112,
+  now = Date.now(),
+): HeatmapData {
+  const today = startOfDayTs(now);
+  const pagesByDay = new Map<number, number>();
+  for (const s of sessions) {
+    const key = startOfDayTs(s.createdAt);
+    pagesByDay.set(key, (pagesByDay.get(key) ?? 0) + Math.max(0, s.pages));
+  }
+  const out: HeatmapDay[] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const key = today - i * DAY_MS;
+    out.push({ key, pages: pagesByDay.get(key) ?? 0 });
+  }
+  const padStart = (new Date(out[0].key).getDay() + 6) % 7;
+  return { days: out, padStart };
+}
+
+/** Start-of-day of the earliest session (null when no sessions). */
+export function getFirstSessionDay(sessions: ReadingSession[]): number | null {
+  if (sessions.length === 0) return null;
+  return Math.min(...sessions.map((s) => startOfDayTs(s.createdAt)));
+}
+
+export interface LifetimeTotals {
+  booksFinished: number;
+  pages: number;
+  minutes: number;
+  hasHistory: boolean;
+}
+
+/** All-time totals: every session plus added-as-read books without sessions. */
+export function getLifetimeTotals(books: Book[], sessions: ReadingSession[]): LifetimeTotals {
+  const withSessions = new Set(sessions.map((s) => s.bookId));
+  const booksFinished = books.filter((b) => b.status === "read").length;
+  let pages = sessions.reduce((sum, s) => sum + Math.max(0, s.pages), 0);
+  for (const b of books) {
+    if (b.status === "read" && !withSessions.has(b.id)) pages += Math.max(0, b.totalPages);
+  }
+  const minutes = sessions.reduce((sum, s) => sum + Math.max(0, s.minutes), 0);
+  return { booksFinished, pages, minutes, hasHistory: sessions.length > 0 || booksFinished > 0 };
+}

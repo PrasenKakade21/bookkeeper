@@ -8,7 +8,9 @@ import {
   ArrowUpRight,
   BookOpenText,
   ChevronRight,
+  ImagePlus,
   LoaderCircle,
+  Pencil,
   RefreshCw,
   Star,
   Timer,
@@ -20,6 +22,7 @@ import BookCover from "@/components/BookCover";
 import StatusEditor from "@/components/StatusEditor";
 import { useBooks } from "@/store/books";
 import { localBookCoverUrl, revokeLocalUrl } from "@/lib/localbooks/files";
+import { searchCoverByTitleAuthor } from "@/lib/import/covers";
 import { getOpenLibraryInfo } from "@/lib/openlibrary";
 
 function formatCount(n: number): string {
@@ -121,12 +124,15 @@ function EbookCover({
 export default function BookDetailsPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const { getBook, enrichBook, ready, deleteBook, getSessions } = useBooks();
+  const { getBook, enrichBook, updateBook, ready, deleteBook, getSessions } = useBooks();
   const book = ready ? getBook(params.id) : undefined;
   // Enrichment is fetched on demand and persisted on the book — revisits
   // never hit the network again unless the user taps refresh.
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  // Cover-only fetch for books showing their typographic cover.
+  const [coverLoading, setCoverLoading] = useState(false);
+  const [coverMissing, setCoverMissing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -163,6 +169,29 @@ export default function BookDetailsPage() {
       setLoadFailed(true);
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Cover-only lookup for books showing their typographic cover — lighter
+  // than the full details enrich above, and retryable: a cover added to
+  // Open Library after a failed attempt can be picked up later.
+  const fetchCover = async () => {
+    if (!book || coverLoading) return;
+    const targetId = book.id;
+    const snapshot = book;
+    setCoverLoading(true);
+    setCoverMissing(false);
+    try {
+      const url = await searchCoverByTitleAuthor(snapshot.title, snapshot.author);
+      if (url) {
+        await updateBook(targetId, { coverUrl: url });
+      } else {
+        setCoverMissing(true);
+      }
+    } catch {
+      setCoverMissing(true);
+    } finally {
+      setCoverLoading(false);
     }
   };
 
@@ -220,6 +249,14 @@ export default function BookDetailsPage() {
         <main className="px-5 pt-6">
           <div className="flex items-center justify-between">
             <BackButton />
+            <Link
+              href={`/book/${book.id}/edit`}
+              aria-label="Edit book"
+              title="Edit book"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-card text-ink-600 transition-colors hover:bg-cream-100 hover:text-ink-900"
+            >
+              <Pencil className="h-[18px] w-[18px]" strokeWidth={1.9} />
+            </Link>
           </div>
 
           <StatusEditor
@@ -256,6 +293,29 @@ export default function BookDetailsPage() {
                   <p className="mt-2 text-[11px] text-ink-400">Cover via Open Library</p>
                 ) : loading ? (
                   <p className="mt-2 text-[11px] text-ink-400">Looking up cover…</p>
+                ) : null}
+                {!isRemoteCover && !(book.kind === "ebook" && book.localFileId) ? (
+                  <div className="mt-1.5 flex flex-col items-center gap-1">
+                    {coverLoading ? (
+                      <p className="flex items-center gap-1.5 text-[11px] text-ink-400" aria-live="polite">
+                        <LoaderCircle className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
+                        Finding cover on Open Library…
+                      </p>
+                    ) : (
+                      <>
+                        {coverMissing ? (
+                          <p className="text-[11px] text-ink-400">No cover found on Open Library yet.</p>
+                        ) : null}
+                        <button
+                          onClick={() => void fetchCover()}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-forest-600 transition-colors hover:text-forest-700"
+                        >
+                          <ImagePlus className="h-3.5 w-3.5" strokeWidth={2} />
+                          {coverMissing ? "Try again" : "Fetch cover from Open Library"}
+                        </button>
+                      </>
+                    )}
+                  </div>
                 ) : null}
 
                 <h1 className="font-serif-display mt-4 text-[24px] font-semibold leading-tight text-ink-900">

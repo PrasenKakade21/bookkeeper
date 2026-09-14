@@ -12,6 +12,7 @@ import {
   LoaderCircle,
   Pencil,
   Settings,
+  Upload,
   X,
 } from "lucide-react";
 import BottomNav from "@/components/BottomNav";
@@ -231,6 +232,18 @@ export default function ProfilePage() {
               </span>
               <span className="flex-1 text-[14px] font-medium text-ink-900">Backups</span>
               <span className="text-[12px] tabular-nums text-ink-400">Cloud & JSON</span>
+              <ChevronRight className="h-4 w-4 text-ink-400" strokeWidth={2} />
+            </Link>
+
+            <Link
+              href="/import"
+              className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-cream-100/60"
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cream-100 text-ink-600">
+                <Upload className="h-[18px] w-[18px]" strokeWidth={1.8} />
+              </span>
+              <span className="flex-1 text-[14px] font-medium text-ink-900">Import Library</span>
+              <span className="text-[12px] tabular-nums text-ink-400">Goodreads & StoryGraph</span>
               <ChevronRight className="h-4 w-4 text-ink-400" strokeWidth={2} />
             </Link>
 
