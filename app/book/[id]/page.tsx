@@ -22,8 +22,9 @@ import BookCover from "@/components/BookCover";
 import StatusEditor from "@/components/StatusEditor";
 import { useBooks } from "@/store/books";
 import { localBookCoverUrl, revokeLocalUrl } from "@/lib/localbooks/files";
+import { coverProxyUrl } from "@/lib/covers";
 import { searchCoverByTitleAuthor } from "@/lib/import/covers";
-import { getOpenLibraryInfo } from "@/lib/openlibrary";
+import { getOpenLibraryInfo, isDetailsFresh } from "@/lib/openlibrary";
 
 function formatCount(n: number): string {
   if (n >= 1000) {
@@ -154,6 +155,9 @@ export default function BookDetailsPage() {
 
   const loadDetails = async () => {
     if (!book || loading) return;
+    // Fresh details (fetched within the TTL) need no refetch — an
+    // accidental second tap costs zero network.
+    if (isDetailsFresh(book.details)) return;
     const targetId = book.id;
     const snapshot = book;
     setLoading(true);
@@ -231,6 +235,9 @@ export default function BookDetailsPage() {
   }
 
   const details = book.details ?? null;
+  // Fresh details make Refresh a no-op (see loadDetails) — say so on the
+  // button instead of spinning through 3 redundant fetches.
+  const detailsFresh = isDetailsFresh(details);
   const coverUrl = book.coverUrl ?? null;
   const isRemoteCover = !!coverUrl && /^https?:\/\//.test(coverUrl);
   const pages = book.totalPages;
@@ -272,7 +279,7 @@ export default function BookDetailsPage() {
                     }}
                   >
                     <Image
-                      src={coverUrl as string}
+                      src={coverProxyUrl(coverUrl as string)}
                       alt={`Cover of ${book.title}`}
                       width={152}
                       height={216}
@@ -445,11 +452,11 @@ export default function BookDetailsPage() {
                     </Link>
                     <button
                       onClick={loadDetails}
-                      disabled={loading}
+                      disabled={loading || detailsFresh}
                       className="inline-flex items-center gap-1 text-[12.5px] font-medium text-ink-400 transition-colors hover:text-ink-600 disabled:opacity-60"
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} strokeWidth={2} />
-                      {loading ? "Refreshing…" : "Refresh"}
+                      {loading ? "Refreshing…" : detailsFresh ? "Up to date" : "Refresh"}
                     </button>
                   </div>
                 ) : null}

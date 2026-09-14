@@ -13,7 +13,7 @@ import { DismissBackdrop, useDropdownDismiss, useDropdownFlip } from "@/componen
 import { OWNERSHIP_LABEL, STATUS_LABEL, findDuplicates, fromDateInputValue, hasLoan, toDateInputValue, type Book, type BookStatus, type Ownership } from "@/data/books";
 import { lookupByIsbn, searchLibraryBooks, type OpenLibrarySearchHit } from "@/lib/openlibrary";
 import type { LocalBookKind } from "@/lib/localbooks/types";
-import { ensureLocalCover } from "@/lib/covers";
+import { coverProxyUrl, ensureLocalCover } from "@/lib/covers";
 import { previewCoverFor, useBooks } from "@/store/books";
 
 const GENRES = [
@@ -459,7 +459,7 @@ export default function AddBookPage() {
                 {isRemoteCover ? (
                   <span className="block h-[96px] w-[68px] shrink-0 overflow-hidden rounded-[8px] border border-line">
                     <Image
-                      src={coverUrl as string}
+                      src={coverProxyUrl(coverUrl as string)}
                       alt="Selected cover"
                       width={68}
                       height={96}

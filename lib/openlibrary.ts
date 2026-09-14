@@ -22,10 +22,11 @@ interface SearchDoc {
   number_of_pages_median?: number;
 }
 
-async function fetchJson<T>(url: string): Promise<T | null> {
+async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T | null> {
   try {
+    const timeout = AbortSignal.timeout(8000);
     const res = await fetch(url, {
-      signal: AbortSignal.timeout(8000),
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       headers: { Accept: "application/json" },
     });
     if (!res.ok) return null;
@@ -33,6 +34,22 @@ async function fetchJson<T>(url: string): Promise<T | null> {
   } catch {
     return null;
   }
+}
+
+// In-session cache for OL JSON reads: retyped queries and repeat lookups
+// resolve without network. Session lifetime only — OL data changes slowly
+// and a reload starts fresh. Only successful responses are cached, never
+// offline/timeout failures (those return null and stay uncached).
+const searchCache = new Map<string, OpenLibrarySearchHit[]>();
+const isbnCache = new Map<string, IsbnLookupResult | null>();
+const MAX_CACHE_ENTRIES = 50;
+
+function cacheSet<K, V>(map: Map<K, V>, key: K, value: V): void {
+  if (map.size >= MAX_CACHE_ENTRIES && !map.has(key)) {
+    const oldest = map.keys().next();
+    if (!oldest.done) map.delete(oldest.value);
+  }
+  map.set(key, value);
 }
 
 export interface OpenLibrarySearchHit {
@@ -44,13 +61,37 @@ export interface OpenLibrarySearchHit {
   pages: number | null;
 }
 
+// Enrichment younger than this is treated as fresh — a second tap inside
+// the window skips its OL fetches entirely.
+const DETAILS_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * True when cached OL details were fetched within the freshness window.
+ * Plain helper (not a hook) so components can call it from render and
+ * event handlers without tripping the purity lint rule.
+ */
+export function isDetailsFresh(
+  details: { fetchedAt?: number } | null | undefined,
+): boolean {
+  return (details?.fetchedAt ?? 0) > Date.now() - DETAILS_TTL_MS;
+}
+
 /**
  * Free-text search for the Add Book screen. Never throws — returns an
  * empty list when offline or when nothing matches.
+ *
+ * Results are cached per session (keyed by normalized query) and the
+ * request can be cancelled via `opts.signal` for debounced typing.
  */
-export async function searchLibraryBooks(query: string): Promise<OpenLibrarySearchHit[]> {
+export async function searchLibraryBooks(
+  query: string,
+  opts?: { signal?: AbortSignal },
+): Promise<OpenLibrarySearchHit[]> {
   const q = query.trim();
   if (q.length < 2) return [];
+  const cacheKey = q.toLowerCase();
+  const cached = searchCache.get(cacheKey);
+  if (cached) return cached;
   const params = new URLSearchParams({
     q,
     limit: "6",
@@ -58,8 +99,12 @@ export async function searchLibraryBooks(query: string): Promise<OpenLibrarySear
   });
   const search = await fetchJson<{ docs?: SearchDoc[] }>(
     `https://openlibrary.org/search.json?${params.toString()}`,
+    opts?.signal,
   );
-  return (search?.docs ?? [])
+  // Null means the fetch itself failed (offline/timeout/abort) — don't
+  // cache that as "no matches".
+  if (!search) return [];
+  const hits = (search.docs ?? [])
     .filter((d) => d.key?.startsWith("/works/") && d.title)
     .map((d) => ({
       key: d.key as string,
@@ -72,6 +117,8 @@ export async function searchLibraryBooks(query: string): Promise<OpenLibrarySear
       firstPublishYear: d.first_publish_year ?? null,
       pages: d.number_of_pages_median ?? null,
     }));
+  cacheSet(searchCache, cacheKey, hits);
+  return hits;
 }
 
 export interface IsbnLookupResult {
@@ -89,6 +136,8 @@ export interface IsbnLookupResult {
 export async function lookupByIsbn(raw: string): Promise<IsbnLookupResult | null> {
   const isbn = raw.replace(/[^0-9Xx]/g, "");
   if (isbn.length !== 10 && isbn.length !== 13) return null;
+  const cached = isbnCache.get(isbn);
+  if (cached !== undefined) return cached;
   const edition = await fetchJson<{
     title?: string;
     authors?: { key?: string }[];
@@ -110,7 +159,7 @@ export async function lookupByIsbn(raw: string): Promise<IsbnLookupResult | null
   const coverId = edition.covers?.[0];
   const yearMatch = edition.publish_date?.match(/(\d{4})/);
 
-  return {
+  const result: IsbnLookupResult = {
     title: edition.title,
     author,
     pages: typeof edition.number_of_pages === "number" ? edition.number_of_pages : null,
@@ -120,6 +169,8 @@ export async function lookupByIsbn(raw: string): Promise<IsbnLookupResult | null
         : null,
     publishYear: yearMatch ? parseInt(yearMatch[1], 10) : null,
   };
+  cacheSet(isbnCache, isbn, result);
+  return result;
 }
 
 /**

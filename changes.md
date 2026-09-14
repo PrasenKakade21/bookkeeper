@@ -1,5 +1,18 @@
 # Changes
 
+## Automatic sync
+- Sync now runs on its own when the app opens, when you return to the tab, and when the network reconnects; failures stay quiet with a 'will retry' note and the manual Sync button remains.
+- Live reading timers still stay on the device — only finished books and sessions sync.
+
+## Sync fix
+- Fixed the sync 500 by adding the missing ownership, loan, and ebook columns to the cloud books table; the push route now reports a clear message if the cloud schema ever drifts again.
+
+## Network & sync efficiency
+- Session checks now read from a signed 15-minute cookie instead of hitting the cloud database on every sync, delete, and profile visit; profile renames still show instantly via a fresh read.
+- Search and barcode lookups now reuse in-session cached results, abort superseded requests while typing, and the detail-page Refresh shows 'Up to date' instead of refetching within a day.
+- Cover previews on add, edit, and detail pages now load through the cached cover proxy instead of hitting Open Library directly, and sync skips the push step when nothing changed.
+- The cloud push now checks parent books in a single query instead of one per session.
+
 ## Stats revamp
 - The monthly finishes chart now has a 'Books finished per month' heading so it's clear what the bars show.
 - The monthly finishes chart now shows the book count above each month's bar (peak month highlighted), replacing the single floating tooltip.

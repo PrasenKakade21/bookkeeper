@@ -78,6 +78,9 @@ export async function POST(req: Request) {
 
   // Books first (sessions reference them). One SELECT per table for clocks,
   // then blind writes for the winners — the ledger is tiny.
+  // Turso does not auto-migrate: if a column is missing there, fail with an
+  // actionable message instead of an opaque 500 (see ledger-schema.ts).
+  try {
   if (books.length > 0) {
     const ids = [...new Set(books.map((b) => b.id))];
     const existing = await db
@@ -151,17 +154,19 @@ export async function POST(req: Request) {
       .from(serverSessions)
       .where(and(eq(serverSessions.userId, userId), inArray(serverSessions.id, ids)));
     const clocks = new Map(existing.map((r) => [r.id, r.updatedAt]));
+    // One existence check for all parent books instead of one SELECT per
+    // session (books push first, so orphans are rare but still skipped —
+    // the next pull returns the tombstone-free truth anyway).
+    const parentIds = [...new Set(sessions.map((s) => s.bookId))];
+    const parents = await db
+      .select({ id: serverBooks.id })
+      .from(serverBooks)
+      .where(and(eq(serverBooks.userId, userId), inArray(serverBooks.id, parentIds)));
+    const parentSet = new Set(parents.map((r) => r.id));
     for (const s of sessions) {
       const known = clocks.get(s.id);
       if (known != null && s.updatedAt <= known) continue;
-      // Parent must exist (books push first); otherwise skip the orphan —
-      // the next pull returns the tombstone-free truth anyway.
-      const parent = await db
-        .select({ id: serverBooks.id })
-        .from(serverBooks)
-        .where(and(eq(serverBooks.userId, userId), eq(serverBooks.id, s.bookId)))
-        .limit(1);
-      if (parent.length === 0) continue;
+      if (!parentSet.has(s.bookId)) continue;
       await db
         .insert(serverSessions)
         .values({
@@ -190,6 +195,21 @@ export async function POST(req: Request) {
           },
         });
     }
+  }
+
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (/no such column|has no column/i.test(msg)) {
+      return NextResponse.json(
+        {
+          error:
+            "Server database is missing a column — run the pending ALTER TABLE migrations on Turso, then retry. Details: " +
+            msg,
+        },
+        { status: 500 },
+      );
+    }
+    throw e;
   }
 
   return NextResponse.json({ ok: true, serverTime: Date.now() });

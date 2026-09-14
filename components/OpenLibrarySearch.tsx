@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BookOpenText, LoaderCircle, Search, X } from "lucide-react";
 import { searchLibraryBooks, type OpenLibrarySearchHit } from "@/lib/openlibrary";
 import { useLocalCover } from "@/lib/covers";
@@ -48,12 +48,24 @@ export default function OpenLibrarySearch({
   const menuRef = useRef<HTMLDivElement>(null);
   const up = useDropdownFlip(open, anchorRef, menuRef, hits.length);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // In-flight search request — aborted when the query changes again, so
+  // fast typing never leaves overlapping requests racing to resolve.
+  const inFlight = useRef<AbortController | null>(null);
+
+  // Abort any pending search when the box unmounts.
+  useEffect(() => {
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+      inFlight.current?.abort();
+    };
+  }, []);
 
   // Debounced search runs from the change handler (not an effect), so state
   // updates happen in event/async callbacks only.
   const handleQueryChange = (value: string) => {
     setQuery(value);
     if (timer.current) clearTimeout(timer.current);
+    inFlight.current?.abort();
     const q = value.trim();
     if (q.length < 3) {
       setHits([]);
@@ -65,16 +77,22 @@ export default function OpenLibrarySearch({
     setSearching(true);
     setFailed(false);
     timer.current = setTimeout(async () => {
+      const controller = new AbortController();
+      inFlight.current = controller;
       try {
-        const results = await searchLibraryBooks(q);
+        const results = await searchLibraryBooks(q, { signal: controller.signal });
+        // A newer keystroke already superseded this request — its results
+        // are stale, so leave the current state alone.
+        if (controller.signal.aborted) return;
         setHits(results);
         setOpen(true);
       } catch {
+        if (controller.signal.aborted) return;
         setHits([]);
         setFailed(true);
         setOpen(true);
       } finally {
-        setSearching(false);
+        if (!controller.signal.aborted) setSearching(false);
       }
     }, 450);
   };

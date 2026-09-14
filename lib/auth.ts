@@ -22,6 +22,15 @@ export const auth = betterAuth({
     provider: "sqlite",
     schema,
   }),
+  session: {
+    // Serve session checks from a signed cookie instead of hitting Turso on
+    // every getSession (sync, deletes, useSession mounts). The cookie lapses
+    // after 15 minutes, then one DB read re-issues it.
+    cookieCache: {
+      enabled: true,
+      maxAge: 900,
+    },
+  },
   emailAndPassword: {
     enabled: true,
   },

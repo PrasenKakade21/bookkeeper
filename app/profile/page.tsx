@@ -50,7 +50,9 @@ function ProfileIdentity() {
     try {
       const res = await updateUser({ name: next });
       if (res?.error) throw new Error(res.error.message ?? "Could not update your name.");
-      await refetch();
+      // updateUser writes the DB but not the session cookie cache, so bypass
+      // it here or the old name would linger for up to the cookie maxAge.
+      await refetch({ query: { disableCookieCache: true } });
       setEditing(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not update your name.");

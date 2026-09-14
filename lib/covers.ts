@@ -36,13 +36,23 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
+ * Same-origin proxy URL for a remote cover. Previews (add/edit/detail)
+ * render through this instead of hitting covers.openlibrary.org directly,
+ * so every image view shares the proxy's immutable cache instead of
+ * bypassing the cover pipeline's accounting.
+ */
+export function coverProxyUrl(coverUrl: string): string {
+  return `/api/cover?url=${encodeURIComponent(coverUrl)}`;
+}
+
+/**
  * One proxied download attempt. Returns the data URL on success, the string
  * "missing" for a permanent 404 (no cover exists — retrying is pointless),
  * or null for a transient failure (timeout, 502, network) worth retrying.
  */
 async function tryDownload(coverUrl: string): Promise<string | "missing" | null> {
   try {
-    const res = await fetch(`/api/cover?url=${encodeURIComponent(coverUrl)}`, {
+    const res = await fetch(coverProxyUrl(coverUrl), {
       // Ceiling above the proxy's own 30s upstream timeout.
       signal: AbortSignal.timeout(45000),
     });

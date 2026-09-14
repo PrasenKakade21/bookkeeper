@@ -89,6 +89,28 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Scrollbars never appear anywhere — page level or inner scroll regions.
+   Scrolling itself (touch, wheel, keyboard) is unaffected; only the
+   painted bar is suppressed. */
+html {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none;
+}
+
+/* Named utility for the same (already referenced by how-to-use). */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 .font-serif-display {
   font-family: var(--font-serif);
   letter-spacing: -0.01em;

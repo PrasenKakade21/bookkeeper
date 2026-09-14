@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, CloudOff, LoaderCircle, RefreshCw } from "lucide-react";
 import { signOut, useSession } from "@/lib/auth-client";
-import { readMarks, syncNow } from "@/lib/sync/engine";
+import { readMarks } from "@/lib/sync/engine";
+import { readSyncStatus, runSyncShared } from "@/lib/sync/auto";
 import { useBooks } from "@/store/books";
 
 function lastSyncedLabel(): string {
@@ -32,7 +33,8 @@ function lastSyncedLabel(): string {
 
 /**
  * Cloud sync card for the Profile page: sign-in state, Sync now, sign out.
- * The ledger always works offline; this only moves rows when asked.
+ * The ledger always works offline; sync runs automatically on app open,
+ * tab focus, and reconnect (plus this manual button), moving finished rows.
  */
 export default function SyncSection() {
   const { data: session, isPending } = useSession();
@@ -41,6 +43,25 @@ export default function SyncSection() {
   const [signingOut, setSigningOut] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Quiet background-failure note: refreshed on mount, on focus (an auto
+  // sync may have just run), and after each manual attempt.
+  const [autoFailed, setAutoFailed] = useState(false);
+  useEffect(() => {
+    const update = () => {
+      try {
+        const status = readSyncStatus();
+        setAutoFailed(
+          status.lastError != null &&
+            status.lastAttemptAt > readMarks().lastPulledAt,
+        );
+      } catch {
+        setAutoFailed(false);
+      }
+    };
+    update();
+    window.addEventListener("focus", update);
+    return () => window.removeEventListener("focus", update);
+  }, []);
 
   const runSync = async () => {
     if (syncing || !ready) return;
@@ -48,8 +69,9 @@ export default function SyncSection() {
     setError(null);
     setFlash(null);
     try {
-      const out = await syncNow();
+      const out = await runSyncShared();
       await refresh();
+      setAutoFailed(false);
       const parts: string[] = [];
       if (out.pushedBooks + out.pushedSessions > 0) {
         parts.push(
@@ -129,6 +151,7 @@ export default function SyncSection() {
           </p>
           <p className="mt-0.5 text-[12.5px] tabular-nums text-ink-400">
             Last synced: {lastSyncedLabel()}
+            {!error && autoFailed ? " · couldn't reach the server — will retry" : null}
           </p>
         </div>
         <button

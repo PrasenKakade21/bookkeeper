@@ -11,7 +11,8 @@ import {
 } from "lucide-react";
 import BackButton from "@/components/BackButton";
 import { useSession } from "@/lib/auth-client";
-import { readMarks, syncNow } from "@/lib/sync/engine";
+import { readMarks } from "@/lib/sync/engine";
+import { runSyncShared } from "@/lib/sync/auto";
 import { useBooks } from "@/store/books";
 
 function lastSavedLabel(ts: number): { absolute: string; relative: string } {
@@ -69,7 +70,7 @@ export default function BackupsPage() {
     setError(null);
     setFlash(null);
     try {
-      const out = await syncNow();
+      const out = await runSyncShared();
       await refresh();
       setLastPushedAt(readMarks().lastPushedAt);
       const sent = out.pushedBooks + out.pushedSessions;

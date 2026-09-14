@@ -14,7 +14,7 @@ import BackButton from "@/components/BackButton";
 import BookCover from "@/components/BookCover";
 import OpenLibrarySearch from "@/components/OpenLibrarySearch";
 import { useBooks } from "@/store/books";
-import { ensureLocalCover } from "@/lib/covers";
+import { coverProxyUrl, ensureLocalCover } from "@/lib/covers";
 import type { OpenLibrarySearchHit } from "@/lib/openlibrary";
 import type { Book } from "@/data/books";
 
@@ -248,7 +248,7 @@ export default function EditBookPage() {
                 {isRemoteCover ? (
                   <span className="block h-[96px] w-[68px] shrink-0 overflow-hidden rounded-[8px] border border-line">
                     <Image
-                      src={current.coverUrl as string}
+                      src={coverProxyUrl(current.coverUrl as string)}
                       alt="Current cover"
                       width={68}
                       height={96}

@@ -3,6 +3,7 @@ import { Fraunces, Inter } from "next/font/google";
 import { SerwistProvider } from "@serwist/turbopack/react";
 import "./globals.css";
 import { BooksProvider } from "@/store/books";
+import AutoSync from "@/components/AutoSync";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import OnboardingGate from "@/components/OnboardingGate";
@@ -53,6 +54,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <SerwistProvider swUrl="/serwist/sw.js">
           <ThemeProvider>
             <BooksProvider>
+              <AutoSync />
               <OnboardingGate>{children}</OnboardingGate>
             </BooksProvider>
           </ThemeProvider>

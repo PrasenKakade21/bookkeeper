@@ -106,16 +106,20 @@ export async function syncNow(): Promise<SyncOutcome> {
 
   const marks = readMarks();
 
-  // 1. Push everything changed since the last successful push.
+  // 1. Push everything changed since the last successful push — skipped
+  // entirely when nothing is dirty, saving a round-trip plus its
+  // server-side auth and clock queries.
   const dirtyBooks = (await listDirtyBooks(marks.lastPushedAt)).slice(0, SYNC_PAGE_LIMIT);
   const dirtySessions = (await listDirtySessions(marks.lastPushedAt)).slice(
     0,
     SYNC_PAGE_LIMIT,
   );
-  const pushBody: PushBody = { books: dirtyBooks, sessions: dirtySessions };
-  const pushRes = await postJson<{ serverTime?: number }>("/api/push", pushBody);
-  const pushTime =
-    typeof pushRes.serverTime === "number" ? pushRes.serverTime : Date.now();
+  let pushTime = marks.lastPushedAt;
+  if (dirtyBooks.length > 0 || dirtySessions.length > 0) {
+    const pushBody: PushBody = { books: dirtyBooks, sessions: dirtySessions };
+    const pushRes = await postJson<{ serverTime?: number }>("/api/push", pushBody);
+    pushTime = typeof pushRes.serverTime === "number" ? pushRes.serverTime : Date.now();
+  }
 
   // 2. Pull everything changed since the last successful pull.
   const pullBody: PullBody = { since: marks.lastPulledAt };

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { LoaderCircle, TriangleAlert } from "lucide-react";
 import { deleteUser, useSession } from "@/lib/auth-client";
 import { clearMarks } from "@/lib/sync/engine";
+import { clearSyncStatus } from "@/lib/sync/auto";
 
 function friendlyError(raw: string): string {
   const msg = raw.toLowerCase();
@@ -50,6 +51,7 @@ export default function DeleteAccountSection() {
       if (res.error) throw new Error(res.error.message ?? "Account deletion failed.");
       // The next account on this device must sync from scratch.
       clearMarks();
+      clearSyncStatus();
       router.push("/");
     } catch (e) {
       setError(friendlyError(e instanceof Error ? e.message : ""));
