@@ -106,7 +106,17 @@ CREATE TABLE IF NOT EXISTS covers (
 );
 `;
 
-const MIGRATIONS = [MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4];
+/**
+ * v5: ebooks — books imported from a local EPUB/PDF. `kind` separates them
+ * from physical books; `local_file_id` points at the imported bytes in OPFS
+ * (`local-books/<id>.bin`), which stay on the device and never sync.
+ */
+const MIGRATION_V5 = `
+ALTER TABLE books ADD COLUMN kind TEXT NOT NULL DEFAULT 'physical';
+ALTER TABLE books ADD COLUMN local_file_id TEXT;
+`;
+
+const MIGRATIONS = [MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5];
 
 let db = null;
 let readyPromise = null;

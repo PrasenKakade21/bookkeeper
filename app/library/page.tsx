@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { BookOpenText, Plus, Search, TriangleAlert, X } from "lucide-react";
 import BottomNav from "@/components/BottomNav";
-import BookListRow, { OwnershipPill, StatusPill } from "@/components/BookListRow";
+import BookListRow, { EbookPill, OwnershipPill, StatusPill } from "@/components/BookListRow";
 import BookCover from "@/components/BookCover";
 import LibraryFilters, { type OwnershipFilter, type ReadingFilter } from "@/components/LibraryFilters";
 import LibrarySortMenu, {
@@ -38,7 +38,7 @@ function loadSort(): LibrarySort {
 }
 
 const READING_VALID: ReadingFilter[] = ["all", "want-to-read", "reading", "read"];
-const OWNERSHIP_VALID: OwnershipFilter[] = ["all", "owned", "want-to-buy", "lent", "borrowed"];
+const OWNERSHIP_VALID: OwnershipFilter[] = ["all", "owned", "want-to-buy", "lent", "borrowed", "ebook"];
 
 function GridCard({ book }: { book: Book }) {
   return (
@@ -56,6 +56,7 @@ function GridCard({ book }: { book: Book }) {
         <p className="mt-0.5 w-full truncate text-[12px] text-ink-600">{book.author}</p>
         <div className="mt-2 flex flex-wrap justify-center gap-1.5">
           <StatusPill status={book.status} />
+          <EbookPill kind={book.kind} />
           {book.ownership ? (
             <OwnershipPill
               ownership={book.ownership}
@@ -113,7 +114,9 @@ function LibraryContent() {
     const q = query.trim().toLowerCase();
     const list = books
       .filter((b) => (reading === "all" ? true : b.status === reading))
-      .filter((b) => (ownership === "all" ? true : b.ownership === ownership))
+      .filter((b) =>
+        ownership === "all" ? true : ownership === "ebook" ? b.kind === "ebook" : b.ownership === ownership,
+      )
       .filter((b) =>
         q ? `${b.title} ${b.author}`.toLowerCase().includes(q) : true,
       );

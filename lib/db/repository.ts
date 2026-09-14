@@ -96,6 +96,7 @@ export function rowToBook(row: BookRow): Book {
     title: str(row.title),
     author: str(row.author),
     status: axes.status,
+    kind: row.kind === "ebook" ? "ebook" : "physical",
     genre: str(row.genre, "Fiction"),
     totalPages: num(row.total_pages),
     currentPage: num(row.current_page),
@@ -108,6 +109,9 @@ export function rowToBook(row: BookRow): Book {
     cover: parseCover(row.cover),
   };
   if (axes.ownership) book.ownership = axes.ownership;
+  // Ebooks link to imported file bytes on this device (re-attachable).
+  const fileId = optStr(row.local_file_id)?.trim();
+  if (book.kind === "ebook" && fileId) book.localFileId = fileId;
   // Loan fields only apply to lent/borrowed; anything else is stale data.
   if (hasLoan(book.ownership)) {
     const name = optStr(row.loan_name)?.trim();
@@ -173,8 +177,8 @@ export async function insertBook(book: Book): Promise<void> {
     `INSERT INTO books (id, user_id, title, author, status, ownership, genre, total_pages,
        current_page, added_at, added_order, finished_month, cover_url,
        publish_year, details, cover, updated_at, deleted_at,
-       loan_name, loan_date, loan_return_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
+       loan_name, loan_date, loan_return_by, kind, local_file_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
     [
       book.id,
       USER_ID,
@@ -196,6 +200,8 @@ export async function insertBook(book: Book): Promise<void> {
       book.loanName ?? null,
       book.loanDate ?? null,
       book.loanReturnBy ?? null,
+      book.kind,
+      book.localFileId ?? null,
     ],
   );
 }
@@ -207,7 +213,7 @@ export async function updateBookRow(book: Book): Promise<void> {
        total_pages = ?, current_page = ?, added_at = ?, added_order = ?,
        finished_month = ?, cover_url = ?, publish_year = ?, details = ?,
        cover = ?, updated_at = ?, loan_name = ?, loan_date = ?,
-       loan_return_by = ? WHERE id = ? AND user_id = ?`,
+       loan_return_by = ?, kind = ?, local_file_id = ? WHERE id = ? AND user_id = ?`,
     [
       book.title,
       book.author,
@@ -227,6 +233,8 @@ export async function updateBookRow(book: Book): Promise<void> {
       book.loanName ?? null,
       book.loanDate ?? null,
       book.loanReturnBy ?? null,
+      book.kind,
+      book.localFileId ?? null,
       book.id,
       USER_ID,
     ],
@@ -303,6 +311,8 @@ function rowToSyncBook(row: BookRow): SyncBook {
     loanDate: loan && typeof row.loan_date === "number" ? row.loan_date : null,
     loanReturnBy:
       loan && typeof row.loan_return_by === "number" ? row.loan_return_by : null,
+    kind: row.kind === "ebook" ? "ebook" : "physical",
+    localFileId: typeof row.local_file_id === "string" ? row.local_file_id : null,
     genre: str(row.genre, ""),
     totalPages: num(row.total_pages),
     currentPage: num(row.current_page),
@@ -369,9 +379,12 @@ export async function getLocalSessionClocks(): Promise<Map<string, number>> {
 
 function syncBookToColumns(b: SyncBook): (string | number | null)[] {
   // Old payloads (and old server rows) may carry legacy statuses and no
-  // ownership — fold into the two axes before writing.
+  // ownership — fold into the two axes before writing. Pre-ebook payloads
+  // omit kind and default to physical.
   const axes = normalizeBookAxes(b.status, b.ownership);
   const loan = hasLoan(axes.ownership);
+  const kind = b.kind === "ebook" ? "ebook" : "physical";
+  const fileId = kind === "ebook" && typeof b.localFileId === "string" ? b.localFileId : null;
   return [
     b.id,
     USER_ID,
@@ -394,6 +407,8 @@ function syncBookToColumns(b: SyncBook): (string | number | null)[] {
     loan && typeof b.loanName === "string" ? b.loanName : null,
     loan && typeof b.loanDate === "number" ? b.loanDate : null,
     loan && typeof b.loanReturnBy === "number" ? b.loanReturnBy : null,
+    kind,
+    fileId,
   ];
 }
 
@@ -411,8 +426,8 @@ export async function applyRemoteBook(b: SyncBook): Promise<void> {
     `INSERT OR REPLACE INTO books (id, user_id, title, author, status, ownership, genre,
        total_pages, current_page, added_at, added_order, finished_month,
        cover_url, publish_year, details, cover, updated_at, deleted_at,
-       loan_name, loan_date, loan_return_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       loan_name, loan_date, loan_return_by, kind, local_file_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     syncBookToColumns(b),
   );
 }

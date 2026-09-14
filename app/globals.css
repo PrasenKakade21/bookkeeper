@@ -93,3 +93,24 @@ body {
   font-family: var(--font-serif);
   letter-spacing: -0.01em;
 }
+
+/* Indeterminate sliding bar for local-book loading states. The inner bar
+   is narrower than its track and slides across on a loop. */
+@keyframes localbook-loading-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(280%);
+  }
+}
+
+.localbook-loading-bar {
+  animation: localbook-loading-slide 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .localbook-loading-bar {
+    animation: none;
+  }
+}

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { DismissBackdrop, useDropdownDismiss, useDropdownFlip } from "./useDropdownDismiss";
 import {
+  KIND_LABEL,
   OWNERSHIP_LABEL,
   STATUS_LABEL,
   type BookStatus,
@@ -25,7 +26,9 @@ import {
  */
 
 export type ReadingFilter = "all" | BookStatus;
-export type OwnershipFilter = "all" | Ownership;
+// "ebook" is a book kind, not an ownership — but it lives in this dropdown
+// so users get a one-tap way to see only their ebooks.
+export type OwnershipFilter = "all" | Ownership | "ebook";
 
 const READING_OPTIONS: { key: ReadingFilter; label: string }[] = [
   { key: "all", label: "All" },
@@ -44,6 +47,7 @@ const OWNERSHIP_OPTIONS: {
   { key: "want-to-buy", label: OWNERSHIP_LABEL["want-to-buy"], icon: ShoppingCart },
   { key: "lent", label: OWNERSHIP_LABEL.lent, icon: ArrowUpRight },
   { key: "borrowed", label: OWNERSHIP_LABEL.borrowed, icon: ArrowDownLeft },
+  { key: "ebook", label: KIND_LABEL.ebook, icon: BookOpenText },
 ];
 
 function Dropdown({

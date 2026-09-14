@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -19,6 +19,7 @@ import BackButton from "@/components/BackButton";
 import BookCover from "@/components/BookCover";
 import StatusEditor from "@/components/StatusEditor";
 import { useBooks } from "@/store/books";
+import { localBookCoverUrl, revokeLocalUrl } from "@/lib/localbooks/files";
 import { getOpenLibraryInfo } from "@/lib/openlibrary";
 
 function formatCount(n: number): string {
@@ -54,6 +55,66 @@ function Stars({ average }: { average: number }) {
         </defs>
       </svg>
     </span>
+  );
+}
+
+/**
+ * Cover pulled from the ebook's own file (EPUB embedded cover). Shows the
+ * `fallback` (typographic cover) until the blob URL resolves, and revokes
+ * the URL on unmount. Plain <img>: blob URLs can't go through next/image.
+ */
+function EbookCover({
+  fileId,
+  title,
+  fallback,
+}: {
+  fileId: string;
+  title: string;
+  fallback: React.ReactNode;
+}) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const next = await localBookCoverUrl(fileId);
+        if (!cancelled) setUrl(next);
+      } catch {
+        // No embedded cover — the typographic fallback stands.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [fileId]);
+  useEffect(
+    () => () => {
+      revokeLocalUrl(url);
+    },
+    // Revoke the blob URL once on unmount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  if (!url) return <>{fallback}</>;
+  return (
+    <>
+      <div
+        className="overflow-hidden rounded-[12px] border"
+        style={{
+          borderColor: "rgba(43,42,38,0.14)",
+          boxShadow: "0 24px 48px -24px rgba(43,42,38,0.45)",
+        }}
+      >
+        {/* Plain <img>: blob URLs need no optimizer, same as avatar covers. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={url}
+          alt={`Cover of ${title}`}
+          className="h-[216px] w-[152px] object-cover"
+        />      </div>
+      <p className="mt-2 text-[11px] text-ink-400">Cover from your ebook file</p>
+    </>
   );
 }
 
@@ -182,6 +243,12 @@ export default function BookDetailsPage() {
                       priority
                     />
                   </div>
+                ) : book.kind === "ebook" && book.localFileId ? (
+                  <EbookCover
+                    fileId={book.localFileId}
+                    title={book.title}
+                    fallback={<BookCover book={book} size="large" />}
+                  />
                 ) : (
                   <BookCover book={book} size="large" />
                 )}
@@ -195,6 +262,11 @@ export default function BookDetailsPage() {
                   {book.title}
                 </h1>
                 <p className="mt-1 text-[14px] text-ink-600">{book.author}</p>
+                {book.kind === "ebook" ? (
+                  <span className="mt-2 inline-block rounded-full border border-line bg-card px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-600">
+                    Ebook
+                  </span>
+                ) : null}
               </div>
             }
           >
@@ -243,6 +315,19 @@ export default function BookDetailsPage() {
                     {book.currentPage} <span className="text-ink-400">/ {book.totalPages} pages</span>
                   </p>
                 </div>
+              ) : null}
+
+              {book.kind === "ebook" ? (
+                <button
+                  // Replace (not a Link): the reader replaces this entry on
+                  // exit, so Back from here returns to the library — not to
+                  // a duplicate of this page via the reader.
+                  onClick={() => router.replace(`/book/${book.id}/read`)}
+                  className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-forest-600 text-[15px] font-medium text-cream-50 transition-colors hover:bg-forest-700 active:bg-forest-800"
+                >
+                  <BookOpenText className="h-[18px] w-[18px]" strokeWidth={1.9} />
+                  Read Now
+                </button>
               ) : null}
 
               <Link

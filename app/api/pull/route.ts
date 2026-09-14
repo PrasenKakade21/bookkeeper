@@ -57,6 +57,8 @@ export async function POST(req: Request) {
     loanName: r.loanName,
     loanDate: r.loanDate,
     loanReturnBy: r.loanReturnBy,
+    kind: r.kind,
+    localFileId: r.localFileId,
     genre: r.genre,
     totalPages: r.totalPages,
     currentPage: r.currentPage,

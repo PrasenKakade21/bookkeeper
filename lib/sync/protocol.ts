@@ -18,6 +18,10 @@ export interface SyncBook {
   loanName: string | null;
   loanDate: number | null;
   loanReturnBy: number | null;
+  /** "ebook" | "physical" — pre-ebook payloads omit it (default physical). */
+  kind: string | null;
+  /** OPFS stem of the imported file (ebooks only); bytes never sync. */
+  localFileId: string | null;
   genre: string;
   totalPages: number;
   currentPage: number;

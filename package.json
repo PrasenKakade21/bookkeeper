@@ -3,7 +3,9 @@
   "version": "0.6.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/copy-pdf-worker.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-pdf-worker.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint"
@@ -14,9 +16,11 @@
     "@sqlite.org/sqlite-wasm": "^3.53.4-build1",
     "better-auth": "^1.7.4",
     "drizzle-orm": "^0.45.2",
+    "epubjs": "^0.3.93",
     "html5-qrcode": "^2.3.8",
     "lucide-react": "^1.45.0",
     "next": "16.3.5",
+    "pdfjs-dist": "^6.3.289",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },

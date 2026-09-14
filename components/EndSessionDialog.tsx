@@ -10,23 +10,45 @@ export interface EndSessionResult {
 
 /**
  * Bottom-sheet popup shown when ending a live session. Page reached defaults
- * to one page ahead; minutes default to the measured elapsed time — both
- * editable before saving.
+ * to one page ahead (or `defaultToPage` when the host tracked it, e.g. an
+ * ebook reader mapping progress onto book pages); minutes default to the
+ * measured elapsed time — both editable before saving. `onDiscard`, when
+ * given, renders a way out that saves nothing.
+ *
+ * EPUB mode (`progressLabel` set): the page stepper is replaced with a fixed,
+ * non-editable percent readout (EPUBs have no real pages); only the minutes
+ * stay editable and saving lands on `defaultToPage ?? startPage`.
+ * `allowSamePage` enables Save when the session ends where it started —
+ * the time still counts, the position just doesn't move.
  */
 export default function EndSessionDialog({
   startPage,
   maxPage,
   defaultMinutes,
+  defaultToPage,
+  progressLabel,
+  startLabel,
+  allowSamePage = false,
   onClose,
   onSave,
+  onDiscard,
 }: {
   startPage: number;
   maxPage: number;
   defaultMinutes: number;
+  defaultToPage?: number;
+  progressLabel?: string;
+  startLabel?: string;
+  allowSamePage?: boolean;
   onClose: () => void;
   onSave: (result: EndSessionResult) => void;
+  onDiscard?: () => void;
 }) {
-  const [target, setTarget] = useState(() => Math.min(maxPage, startPage + 1));
+  const percentMode = progressLabel != null;
+  const [target, setTarget] = useState(() => {
+    const prefill = defaultToPage ?? startPage + 1;
+    return Math.min(maxPage, Math.max(startPage, prefill));
+  });
   const [minutes, setMinutes] = useState(() => Math.max(1, defaultMinutes));
   const delta = target - startPage;
 
@@ -63,10 +85,25 @@ export default function EndSessionDialog({
           End Session
         </h2>
         <p className="mt-0.5 text-center text-[13px] text-ink-600">
-          Started on page {startPage} — how did it go?
+          {startLabel ?? `Started on page ${startPage}`} — how did it go?
         </p>
 
-        <p className="mb-1.5 mt-5 text-[13px] font-medium text-ink-900">What page did you reach?</p>
+        {percentMode ? (
+          <>
+            <p className="mb-1.5 mt-5 text-[13px] font-medium text-ink-900">Where you reached</p>
+            <div
+              aria-live="polite"
+              className="font-serif-display mx-auto w-fit min-w-28 rounded-2xl border border-line bg-card px-4 py-2.5 text-center text-[24px] font-semibold tabular-nums text-ink-900"
+            >
+              {progressLabel}
+            </div>
+            <p className="font-serif-display mt-2 text-center text-[13.5px] italic text-ink-600">
+              Tracked automatically while you read
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="mb-1.5 mt-5 text-[13px] font-medium text-ink-900">What page did you reach?</p>
         <div className="flex items-center justify-center gap-3">
           <button
             onClick={() => setTarget((t) => clampTarget(t - 1))}
@@ -92,8 +129,14 @@ export default function EndSessionDialog({
           </button>
         </div>
         <p className="font-serif-display mt-2 text-center text-[13.5px] italic text-ink-600">
-          {delta > 0 ? `That's ${delta} ${delta === 1 ? "page" : "pages"}` : "Move the marker to your new page"}
+          {delta > 0
+            ? `That's ${delta} ${delta === 1 ? "page" : "pages"}`
+            : allowSamePage
+              ? "Same page as you started — your time still counts"
+              : "Move the marker to your new page"}
         </p>
+          </>
+        )}
 
         <p className="mb-1.5 mt-5 text-[13px] font-medium text-ink-900">Time taken (minutes)</p>
         <div className="flex items-center justify-center gap-3">
@@ -123,8 +166,13 @@ export default function EndSessionDialog({
         </div>
 
         <button
-          onClick={() => onSave({ toPage: target, minutes: Math.max(1, minutes) })}
-          disabled={delta <= 0}
+          onClick={() =>
+            onSave({
+              toPage: percentMode ? (defaultToPage ?? startPage) : target,
+              minutes: Math.max(1, minutes),
+            })
+          }
+          disabled={percentMode ? false : allowSamePage ? delta < 0 : delta <= 0}
           className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-forest-600 text-[15px] font-medium text-cream-50 transition-colors hover:bg-forest-700 active:bg-forest-800 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Check className="h-5 w-5" strokeWidth={2.2} />
@@ -136,6 +184,14 @@ export default function EndSessionDialog({
         >
           Keep Reading
         </button>
+        {onDiscard ? (
+          <button
+            onClick={onDiscard}
+            className="mt-1 h-11 w-full rounded-2xl text-[13.5px] font-medium text-ink-400 transition-colors hover:bg-cream-100 hover:text-ink-600"
+          >
+            Discard session
+          </button>
+        ) : null}
       </div>
     </div>
   );

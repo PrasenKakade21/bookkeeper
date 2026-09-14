@@ -1,5 +1,20 @@
 # Changes
 
+## Library ebook filter
+- Added an Ebook option to the library's ownership filter for one-tap access to ebook-only shelf.
+
+## Ebook session saving
+- Fixed needing two Back presses to reach the library after reading: opening the reader now replaces the details entry, so the round trip leaves a single one.
+- Fixed saved ebook sessions looking never-ended: ending no longer triggers a fresh auto-start in the gap before leaving the reader.
+- Fixed Back from the book page re-entering the reader after a session: leaving the reader now replaces (not pushes) the history entry.
+- Ending an ebook reading session on the same page it started now saves fine (time still counts, position stays put). EPUB sessions show a fixed percent readout instead of a page stepper; only the minutes are editable.
+
+## Ebooks in the main library
+- Added a new "ebook" book type: attach an EPUB/PDF while adding a book and it becomes a normal shelf entry with a Read Now button that opens the book, auto-starts a reading session, and ends with the usual session dialog prefilled from where you stopped. Ebooks show an Ebook pill in the library and on details, use the file's own cover when it has one, and deleting the book frees the stored file too. The old separate Local Books shelf is gone; files stay on-device only and can be re-attached if missing.
+
+## Local books (EPUB/PDF reader)
+- Added a separate Local Books shelf: import EPUB/PDF files from the device into on-device storage and read them in-app, with position resume. EPUBs open fast (no full-book pre-processing). The reader is all book: no header, just the page plus one slim bottom bar (back, title, chapters/text-size or page/zoom), tap-the-page-edges page turning, and a chapter-tree popup for jumping between chapters. Files never sync or back up; nothing from the main library was touched. The reader fills the full screen height, and changing text size keeps you on the same words instead of jumping pages.
+
 ## Library controls
 - Added overdue highlighting for lent/borrowed books (red when overdue, amber when due soon), plus an overdue banner on the library page.
 - Added sort options on the library page (recently added, title, author, progress, return due) via a button next to the view toggle.

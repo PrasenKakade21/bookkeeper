@@ -4,14 +4,14 @@ import { useMemo, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDownLeft, ArrowUpRight, Barcode, Bookmark, BookOpen, Check, ChevronDown, CircleCheck, LoaderCircle, Package, Plus, ShoppingCart, TriangleAlert, X } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Barcode, Bookmark, BookOpen, Check, ChevronDown, CircleCheck, FileUp, LoaderCircle, Package, Plus, ShoppingCart, TriangleAlert, X } from "lucide-react";
 import BackButton from "@/components/BackButton";
 import BarcodeScanner from "@/components/BarcodeScanner";
 import BookCover from "@/components/BookCover";
 import OpenLibrarySearch from "@/components/OpenLibrarySearch";
 import { DismissBackdrop, useDropdownDismiss, useDropdownFlip } from "@/components/useDropdownDismiss";
 import { OWNERSHIP_LABEL, STATUS_LABEL, findDuplicates, fromDateInputValue, hasLoan, toDateInputValue, type Book, type BookStatus, type Ownership } from "@/data/books";
-import { lookupByIsbn, type OpenLibrarySearchHit } from "@/lib/openlibrary";
+import { lookupByIsbn, searchLibraryBooks, type OpenLibrarySearchHit } from "@/lib/openlibrary";
 import { ensureLocalCover } from "@/lib/covers";
 import { previewCoverFor, useBooks } from "@/store/books";
 
@@ -66,7 +66,7 @@ const inputCls =
 
 export default function AddBookPage() {
   const router = useRouter();
-  const { books, addBook } = useBooks();
+  const { books, addBook, updateBook } = useBooks();
 
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
@@ -91,6 +91,13 @@ export default function AddBookPage() {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [isbnState, setIsbnState] = useState<"idle" | "looking" | "missing">("idle");
   const [scannedIsbn, setScannedIsbn] = useState<string | null>(null);
+  // Ebook attachment: a local EPUB/PDF copied into OPFS, linked to the new
+  // book via localFileId. Prefills the form but never overwrites typed input.
+  const [attached, setAttached] = useState<{ id: string; kind: "epub" | "pdf"; filename: string } | null>(null);
+  const [ebookBusy, setEbookBusy] = useState(false);
+  const [ebookStage, setEbookStage] = useState("");
+  const [ebookError, setEbookError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const canSave = title.trim().length > 0;
   // Warn — never block — when this title/author already sits on the shelf.
@@ -105,6 +112,7 @@ export default function AddBookPage() {
   const preview: Book = useMemo(
     () => ({
       id: "preview",
+      kind: attached ? "ebook" : "physical",
       title: title.trim() || "Book title",
       author: author.trim() || "Author name",
       status,
@@ -115,7 +123,7 @@ export default function AddBookPage() {
       addedOrder: 0,
       cover: previewCoverFor(title.trim() || "Book title", author.trim() || "Author name"),
     }),
-    [title, author, status, genre],
+    [title, author, status, genre, attached],
   );
 
   const applyHit = (hit: OpenLibrarySearchHit) => {
@@ -141,12 +149,12 @@ export default function AddBookPage() {
     }
   };
 
-  const save = () => {
+  const save = async () => {
     if (!canSave) return;
     const totalPages = Math.max(0, parseInt(pages.replace(/[^0-9]/g, ""), 10) || 0);
     const isLoan = hasLoan(ownership === "" ? undefined : ownership);
     const name = loanName.trim();
-    addBook({
+    const created = await addBook({
       title,
       author,
       status,
@@ -158,11 +166,94 @@ export default function AddBookPage() {
       totalPages,
       coverUrl: coverUrl ?? undefined,
       publishYear: sourceYear,
+      kind: attached ? "ebook" : "physical",
+      localFileId: attached?.id,
     });
     // Warm the on-device cover cache so the library shows the real cover
     // immediately; the library would lazily fetch it on first render anyway.
     if (coverUrl) void ensureLocalCover(coverUrl);
+    // EPUBs rarely carry a page count, so quietly enrich it in the
+    // background — the shelf updates when Open Library answers.
+    if (attached?.kind === "epub" && totalPages === 0) {
+      void (async () => {
+        try {
+          const hits = await searchLibraryBooks(`${created.title} ${created.author}`.trim());
+          const found = hits[0]?.pages;
+          if (found && found > 0) await updateBook(created.id, { totalPages: found });
+        } catch {
+          // Best-effort only — the user can always set pages by hand.
+        }
+      })();
+    }
     router.push("/library");
+  };
+
+  const pickEbookFile = async (file: File) => {
+    setEbookBusy(true);
+    setEbookError(null);
+    setEbookStage("Reading file…");
+    try {
+      // Dynamic import: epubjs/pdfjs stay out of this page's bundle until
+      // the user actually attaches a file.
+      const { importLocalFile } = await import("@/lib/localbooks/import");
+      const meta = await importLocalFile(file, (stage) => setEbookStage(stage));
+      setAttached({ id: meta.id, kind: meta.kind, filename: meta.filename });
+      // Prefill empty fields from the file's own metadata — keep typed input.
+      if (!title.trim() && meta.title) setTitle(meta.title);
+      if (!author.trim() && meta.author) setAuthor(meta.author);
+      if (!pages.trim() && meta.pageCount) setPages(`${meta.pageCount}`);
+    } catch (e) {
+      setEbookError(e instanceof Error ? e.message : "Couldn't read that file.");
+    } finally {
+      setEbookBusy(false);
+      setEbookStage("");
+    }
+  };
+
+  const openEbookPicker = () => {
+    setEbookError(null);
+    const picker = (
+      window as Window & {
+        showOpenFilePicker?: (options?: object) => Promise<{ getFile: () => Promise<File> }[]>;
+      }
+    ).showOpenFilePicker;
+    if (picker) {
+      picker
+        .call(window, {
+          multiple: false,
+          types: [
+            {
+              description: "Ebooks",
+              accept: { "application/epub+zip": [".epub"], "application/pdf": [".pdf"] },
+            },
+          ],
+        })
+        .then(async (handles) => {
+          const first = handles[0];
+          if (first) await pickEbookFile(await first.getFile());
+        })
+        .catch(() => {
+          // User cancelled the picker — stay quiet.
+        });
+    } else {
+      // Firefox / Safari / mobile: plain file input instead.
+      fileInputRef.current?.click();
+    }
+  };
+
+  const detachEbook = async () => {
+    if (!attached) return;
+    const id = attached.id;
+    setAttached(null);
+    // Best-effort: the bytes belong to a book that will never exist.
+    try {
+      const { deleteLocalBookFiles } = await import("@/lib/localbooks/files");
+      await deleteLocalBookFiles(id);
+      const { removeLocalBook } = await import("@/lib/localbooks/store");
+      removeLocalBook(id);
+    } catch {
+      // Detach still stands — orphaned bytes are harmless.
+    }
   };
 
   const handleScanned = async (code: string) => {
@@ -229,6 +320,69 @@ export default function AddBookPage() {
               )}
             </p>
           ) : null}
+
+          <div className="mt-3">
+            {attached ? (
+              <div className="flex items-center gap-3 rounded-2xl border border-forest-500 bg-card px-4 py-3">
+                <span className="shrink-0 rounded-full bg-cream-100 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-ink-900">
+                  {attached.kind === "epub" ? "EPUB" : "PDF"}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13.5px] font-medium text-ink-900">
+                    {attached.filename}
+                  </p>
+                  <p className="text-[12.5px] text-ink-600">
+                    Ebook attached — saving creates a book you can read here.
+                  </p>
+                </div>
+                <button
+                  onClick={() => void detachEbook()}
+                  aria-label="Remove attached ebook"
+                  title="Remove attached ebook"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-400 transition-colors hover:bg-cream-100 hover:text-ink-900"
+                >
+                  <X className="h-4 w-4" strokeWidth={2} />
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={openEbookPicker}
+                disabled={ebookBusy}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-line bg-card px-4 py-3.5 text-[14px] font-medium text-ink-600 transition-colors hover:border-forest-500 hover:text-ink-900 disabled:opacity-60"
+              >
+                {ebookBusy ? (
+                  <>
+                    <LoaderCircle className="h-4 w-4 animate-spin" strokeWidth={2} />
+                    {ebookStage || "Reading file…"}
+                  </>
+                ) : (
+                  <>
+                    <FileUp className="h-4 w-4" strokeWidth={2} />
+                    Attach ebook file
+                    <span className="font-normal text-ink-400">EPUB / PDF</span>
+                  </>
+                )}
+              </button>
+            )}
+            {ebookError ? (
+              <p className="mt-2 text-[12.5px] text-[#a33b2e] dark:text-[#e08a7d]" role="alert">
+                {ebookError}
+              </p>
+            ) : null}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".epub,.pdf,application/epub+zip,application/pdf"
+              className="hidden"
+              aria-hidden
+              tabIndex={-1}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void pickEbookFile(file);
+              }}
+            />
+          </div>
 
           <h2 className="font-serif-display mt-6 text-[16px] font-semibold text-ink-900">
             Or add manually

@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { Book, BookStatus, Ownership, ReadingSession } from "@/data/books";
+import type { Book, BookKind, BookStatus, Ownership, ReadingSession } from "@/data/books";
 import { normalizeBookAxes } from "@/data/books";
 import { authClient } from "@/lib/auth-client";
 import { dbInit } from "@/lib/db/client";
@@ -42,6 +42,10 @@ export interface NewBookInput {
   author: string;
   status: BookStatus;
   ownership?: Ownership;
+  /** "ebook" for books imported from a local EPUB/PDF file. */
+  kind?: BookKind;
+  /** OPFS stem of the imported file (ebooks only). */
+  localFileId?: string;
   /** Who the book was lent to / borrowed from (only for lent/borrowed). */
   loanName?: string;
   /** Epoch ms the book changed hands (only for lent/borrowed). */
@@ -349,6 +353,8 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       author: input.author.trim() || "Unknown",
       status: input.status,
       ownership: input.ownership,
+      kind: input.kind ?? "physical",
+      localFileId: input.kind === "ebook" ? input.localFileId : undefined,
       loanName: input.loanName,
       loanDate: input.loanDate,
       loanReturnBy: input.loanReturnBy,
@@ -395,9 +401,26 @@ export function BooksProvider({ children }: { children: ReactNode }) {
     [books],
   );
 
-  const deleteBook = useCallback(async (id: string) => {
-    // Optimistic: drop the book, its sessions, and a matching active timer.
-    setBooks((prev) => prev.filter((b) => b.id !== id));
+  const deleteBook = useCallback(
+    async (id: string) => {
+      // Ebooks own their imported file bytes — remove them so deleting the
+      // book frees the megabytes (best-effort; the row tombstone is what
+      // matters for sync).
+      const doomed = books.find((b) => b.id === id);
+      if (doomed?.kind === "ebook" && doomed.localFileId) {
+        try {
+          const { deleteLocalBookFiles } = await import("@/lib/localbooks/files");
+          await deleteLocalBookFiles(doomed.localFileId);
+          // Drop the internal file-registry entry too (the /read shelf is
+          // gone — the registry now only serves the book reader).
+          const { removeLocalBook } = await import("@/lib/localbooks/store");
+          removeLocalBook(doomed.localFileId);
+        } catch {
+          // Byte cleanup is best-effort.
+        }
+      }
+      // Optimistic: drop the book, its sessions, and a matching active timer.
+      setBooks((prev) => prev.filter((b) => b.id !== id));
     setSessions((prev) => prev.filter((s) => s.bookId !== id));
     setActiveSession((prev) => (prev?.bookId === id ? null : prev));
     if (dbAvailable.current) {
@@ -417,7 +440,9 @@ export function BooksProvider({ children }: { children: ReactNode }) {
     } catch {
       // Tombstone sync covers it.
     }
-  }, []);
+    },
+    [books],
+  );
 
   const enrichBook = useCallback(
     async (id: string, info: EnrichmentInfo) => {

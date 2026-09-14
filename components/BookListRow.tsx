@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Clock, TriangleAlert } from "lucide-react";
 import BookCover from "./BookCover";
 import {
+  KIND_LABEL,
   OWNERSHIP_LABEL,
   STATUS_LABEL,
   formatLoanDate,
@@ -31,6 +32,15 @@ export function StatusPill({ status }: { status: Book["status"] }) {
       className={`inline-flex w-fit items-center rounded-full px-2.5 py-[3px] text-[11px] font-medium ${PILL[status]}`}
     >
       {STATUS_LABEL[status]}
+    </span>
+  );
+}
+
+export function EbookPill({ kind }: { kind: Book["kind"] }) {
+  if (kind !== "ebook") return null;
+  return (
+    <span className="inline-flex w-fit items-center rounded-full bg-cream-100 px-2.5 py-[3px] text-[11px] font-semibold text-ink-600 dark:bg-cream-300/10">
+      {KIND_LABEL.ebook}
     </span>
   );
 }
@@ -103,6 +113,7 @@ export default function BookListRow({
           {showStatus ? (
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               <StatusPill status={book.status} />
+              <EbookPill kind={book.kind} />
               {book.ownership ? (
                 <OwnershipPill
                   ownership={book.ownership}

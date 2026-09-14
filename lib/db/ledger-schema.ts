@@ -22,6 +22,14 @@ export const serverBooks = sqliteTable(
     loanName: text("loan_name"),
     loanDate: integer("loan_date"),
     loanReturnBy: integer("loan_return_by"),
+    /**
+     * Ebook support (v5). Turso does NOT auto-migrate: run
+     *   ALTER TABLE books ADD COLUMN kind TEXT NOT NULL DEFAULT 'physical';
+     *   ALTER TABLE books ADD COLUMN local_file_id TEXT;
+     * once on the live database (same manual step as the loan columns).
+     */
+    kind: text("kind").notNull().default("physical"),
+    localFileId: text("local_file_id"),
     genre: text("genre").notNull().default(""),
     totalPages: integer("total_pages").notNull().default(0),
     currentPage: integer("current_page").notNull().default(0),

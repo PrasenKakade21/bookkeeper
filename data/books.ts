@@ -10,6 +10,14 @@
 export type BookStatus = "want-to-read" | "reading" | "read";
 
 /**
+ * Physical or digital. Ebooks carry `localFileId` pointing at the imported
+ * EPUB/PDF bytes in OPFS (`local-books/<id>.bin`) — the bytes never sync,
+ * only the id string does, so another device shows the ebook but must attach
+ * its own copy of the file before reading.
+ */
+export type BookKind = "physical" | "ebook";
+
+/**
  * - `owned`: you have it. `want-to-buy`: you want to get it.
  * - `lent`: you lent YOUR copy to someone (it's away).
  * - `borrowed`: you borrowed it from someone (it's due back).
@@ -36,6 +44,10 @@ export interface Book {
   status: BookStatus;
   /** Absent = neither owned nor wanted (borrowed, subscription, unknown). */
   ownership?: Ownership;
+  /** Physical books sit on a shelf; ebooks open in the built-in reader. */
+  kind: BookKind;
+  /** OPFS stem of the imported EPUB/PDF (ebooks only). */
+  localFileId?: string;
   /** Who the book was lent to / borrowed from (only for lent/borrowed). */
   loanName?: string;
   /** Epoch ms the book changed hands (only for lent/borrowed). */
@@ -76,6 +88,11 @@ export const OWNERSHIP_LABEL: Record<Ownership, string> = {
   "want-to-buy": "Want to Buy",
   lent: "Lent Out",
   borrowed: "Borrowed",
+};
+
+export const KIND_LABEL: Record<BookKind, string> = {
+  physical: "Physical",
+  ebook: "Ebook",
 };
 
 export function getStatusCounts(list: Book[]): Record<BookStatus, number> {
