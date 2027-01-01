@@ -11,6 +11,13 @@ import { NextResponse } from "next/server";
 
 const ALLOWED_HOST = "covers.openlibrary.org";
 const MAX_BYTES = 3_000_000;
+const ALLOWED_CONTENT_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+]);
 
 export async function GET(req: Request) {
   let target: URL;
@@ -40,9 +47,26 @@ export async function GET(req: Request) {
     if (!upstream.ok) {
       return NextResponse.json({ error: "Cover not found upstream." }, { status: 502 });
     }
+    const contentLengthHeader = upstream.headers.get("content-length");
+    if (contentLengthHeader !== null) {
+      const contentLength = Number(contentLengthHeader);
+      if (Number.isFinite(contentLength) && contentLength > MAX_BYTES) {
+        return NextResponse.json(
+          { error: "Upstream cover exceeds maximum size." },
+          { status: 502 },
+        );
+      }
+    }
+    const rawType = upstream.headers.get("content-type") ?? "image/jpeg";
+    const mimeType = rawType.split(";")[0]?.trim().toLowerCase() ?? "";
+    if (!ALLOWED_CONTENT_TYPES.has(mimeType)) {
+      return NextResponse.json(
+        { error: "Upstream did not return a usable image." },
+        { status: 502 },
+      );
+    }
     const buf = await upstream.arrayBuffer();
-    const type = upstream.headers.get("content-type") ?? "image/jpeg";
-    if (!type.startsWith("image/") || buf.byteLength === 0 || buf.byteLength > MAX_BYTES) {
+    if (buf.byteLength === 0 || buf.byteLength > MAX_BYTES) {
       return NextResponse.json(
         { error: "Upstream did not return a usable image." },
         { status: 502 },
@@ -50,8 +74,10 @@ export async function GET(req: Request) {
     }
     return new Response(buf, {
       headers: {
-        "content-type": type,
+        "content-type": mimeType,
         "cache-control": "public, max-age=31536000, immutable",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
       },
     });
   } catch {

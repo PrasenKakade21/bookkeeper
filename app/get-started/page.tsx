@@ -18,13 +18,13 @@ export default function GetStartedPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isOnboardingDone()) router.replace("/");
+    if (isOnboardingDone()) router.replace("/home");
   }, [router]);
 
   const continueOffline = () => {
     if (busy) return;
     markOnboardingDone();
-    router.push("/");
+    router.push("/home");
   };
 
   const continueWithGoogle = async () => {
@@ -35,7 +35,7 @@ export default function GetStartedPage() {
       // The choice is made — record it before leaving for Google so the
       // OAuth round-trip lands straight in the app, never back here.
       markOnboardingDone();
-      const res = await signIn.social({ provider: "google", callbackURL: "/" });
+      const res = await signIn.social({ provider: "google", callbackURL: "/home" });
       if (res?.error) throw new Error(res.error.message ?? "Google sign-in failed.");
       // Success redirects to Google; we stay busy until navigation.
     } catch (e) {
@@ -45,8 +45,8 @@ export default function GetStartedPage() {
   };
 
   return (
-    <div className="flex min-h-dvh justify-center bg-cream-100">
-      <div className="flex min-h-dvh w-full max-w-[430px] flex-col bg-cream-50 px-5 pb-10 pt-6 sm:border-x sm:border-line">
+    <div className="flex min-h-dvh items-center justify-center bg-cream-50 sm:bg-cream-100 sm:px-6 sm:py-12">
+      <div className="flex min-h-dvh w-full max-w-md flex-col px-5 pb-10 pt-6 sm:min-h-0 sm:rounded-3xl sm:border sm:border-line sm:bg-card sm:p-8 sm:shadow-sm">
         <div className="flex items-center gap-3">
           <BackButton fallbackHref="/welcome" />
           <h1 className="font-serif-display flex-1 text-center text-[20px] font-semibold text-ink-900">

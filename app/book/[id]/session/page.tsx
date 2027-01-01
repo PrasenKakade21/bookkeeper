@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import BackButton from "@/components/BackButton";
 import BookCover from "@/components/BookCover";
+import BottomNav from "@/components/BottomNav";
 import EndSessionDialog from "@/components/EndSessionDialog";
 import { formatSessionLabel } from "@/data/books";
 import { formatClock, minutesBetween, useNow } from "@/hooks/useNow";
@@ -48,18 +49,19 @@ export default function ReadingSessionPage() {
 
   if (!ready) {
     return (
-      <div className="flex min-h-dvh justify-center bg-cream-100">
-        <div className="flex w-full max-w-[430px] flex-col items-center justify-center gap-3 bg-cream-50 px-8 text-center sm:border-x sm:border-line">
+      <div className="flex min-h-dvh items-center justify-center bg-cream-50 px-5 sm:px-8 md:pl-60 lg:pl-64">
+        <div className="flex w-full max-w-md flex-col items-center justify-center gap-3 text-center">
           <p className="text-[13.5px] text-ink-600">Opening your library…</p>
         </div>
+        <BottomNav active="library" desktopOnly />
       </div>
     );
   }
 
   if (!book) {
     return (
-      <div className="flex min-h-dvh justify-center bg-cream-100">
-        <div className="flex w-full max-w-[430px] flex-col items-center justify-center gap-3 bg-cream-50 px-8 text-center sm:border-x sm:border-line">
+      <div className="flex min-h-dvh items-center justify-center bg-cream-50 px-5 sm:px-8 md:pl-60 lg:pl-64">
+        <div className="flex w-full max-w-md flex-col items-center justify-center gap-3 text-center">
           <span className="flex h-12 w-12 items-center justify-center rounded-full bg-cream-100 text-ink-400">
             <BookOpenText className="h-5 w-5" strokeWidth={1.7} />
           </span>
@@ -73,6 +75,7 @@ export default function ReadingSessionPage() {
             Back to My Library
           </Link>
         </div>
+        <BottomNav active="library" desktopOnly />
       </div>
     );
   }
@@ -99,12 +102,12 @@ export default function ReadingSessionPage() {
   };
 
   return (
-    <div className="flex min-h-dvh justify-center bg-cream-100">
-      <div className="relative min-h-dvh w-full max-w-[430px] bg-cream-50 pb-10 sm:border-x sm:border-line">
-        <main className="px-5 pt-6">
+    <div className="min-h-dvh bg-cream-50 md:pl-60 lg:pl-64">
+      <div className="relative mx-auto min-h-dvh w-full max-w-2xl px-5 pb-16 pt-6 sm:px-8 md:pt-10">
+        <main>
           <div className="flex items-center gap-3">
             <BackButton fallbackHref={`/book/${book.id}`} />
-            <h1 className="font-serif-display flex-1 text-center text-[20px] font-semibold text-ink-900">
+            <h1 className="font-serif-display flex-1 text-center text-[20px] font-semibold text-ink-900 md:text-[24px]">
               Reading Session
             </h1>
             <span className="w-10" aria-hidden />
@@ -323,6 +326,8 @@ export default function ReadingSessionPage() {
           onSave={handleSave}
         />
       ) : null}
+
+      <BottomNav active="library" desktopOnly />
     </div>
   );
 }

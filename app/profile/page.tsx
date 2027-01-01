@@ -163,112 +163,118 @@ export default function ProfilePage() {
   const wishlist = books.filter((b) => b.ownership === "want-to-buy");
 
   return (
-    <div className="flex min-h-dvh justify-center bg-cream-100">
-      <div className="relative min-h-dvh w-full max-w-[430px] bg-cream-50 pb-32 sm:border-x sm:border-line">
-        <main className="px-5 pt-6">
+    <div className="min-h-dvh bg-cream-50 md:pl-60 lg:pl-64">
+      <div className="mx-auto min-h-dvh w-full max-w-5xl pb-32 md:pb-12">
+        <main className="px-5 pt-6 sm:px-8 md:pt-8">
           <header>
             <h1 className="font-serif-display text-[26px] font-semibold leading-tight text-ink-900">
               Profile
             </h1>
           </header>
 
-          <ProfileIdentity />
+          <div className="md:mt-5 md:grid md:grid-cols-12 md:items-start md:gap-8">
+            <div className="md:col-span-6">
+              <ProfileIdentity />
 
-          <div className="mt-5">
-            <ReadingGoalCard booksRead={readCount} initialTarget={12} />
+              <div className="mt-5">
+                <ReadingGoalCard booksRead={readCount} initialTarget={12} />
+              </div>
+
+              <div className="mt-4">
+                <SyncSection />
+              </div>
+            </div>
+
+            <div className="mt-4 md:col-span-6 md:mt-5">
+              <nav
+                aria-label="Profile options"
+                className="divide-y divide-cream-200 rounded-3xl border border-line bg-card"
+                style={{ boxShadow: "0 12px 32px -24px rgba(43,42,38,0.3)" }}
+              >
+                <Link
+                  href="/how-to-use"
+                  className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-cream-100/60"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cream-100 text-ink-600">
+                    <BookOpenText className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                  </span>
+                  <span className="flex-1 text-[14px] font-medium text-ink-900">How to Use</span>
+                  <span className="text-[12px] tabular-nums text-ink-400">Guide</span>
+                  <ChevronRight className="h-4 w-4 text-ink-400" strokeWidth={2} />
+                </Link>
+
+                <Link
+                  href="/about"
+                  className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-cream-100/60"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cream-100 text-ink-600">
+                    <Info className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                  </span>
+                  <span className="flex-1 text-[14px] font-medium text-ink-900">About</span>
+                  <span className="text-[12px] tabular-nums text-ink-400">Privacy & version</span>
+                  <ChevronRight className="h-4 w-4 text-ink-400" strokeWidth={2} />
+                </Link>
+
+                <Link
+                  href="/library?ownership=want-to-buy"
+                  className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-cream-100/60"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cream-100 text-ink-600">
+                    <Heart className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                  </span>
+                  <span className="flex-1 text-[14px] font-medium text-ink-900">My Wishlist</span>
+                  <span className="text-[12px] tabular-nums text-ink-400">
+                    {wishlist.length} {wishlist.length === 1 ? "book" : "books"}
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-ink-400" strokeWidth={2} />
+                </Link>
+
+                <Link
+                  href="/backups"
+                  className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-cream-100/60"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cream-100 text-ink-600">
+                    <DatabaseBackup className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                  </span>
+                  <span className="flex-1 text-[14px] font-medium text-ink-900">Backups</span>
+                  <span className="text-[12px] tabular-nums text-ink-400">Cloud & JSON</span>
+                  <ChevronRight className="h-4 w-4 text-ink-400" strokeWidth={2} />
+                </Link>
+
+                <Link
+                  href="/import"
+                  className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-cream-100/60"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cream-100 text-ink-600">
+                    <Upload className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                  </span>
+                  <span className="flex-1 text-[14px] font-medium text-ink-900">Import Library</span>
+                  <span className="text-[12px] tabular-nums text-ink-400">Goodreads & StoryGraph</span>
+                  <ChevronRight className="h-4 w-4 text-ink-400" strokeWidth={2} />
+                </Link>
+
+                <Link
+                  href="/settings"
+                  className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-cream-100/60"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cream-100 text-ink-600">
+                    <Settings className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                  </span>
+                  <span className="flex-1 text-[14px] font-medium text-ink-900">Settings</span>
+                  <span className="text-[12px] tabular-nums text-ink-400">Theme</span>
+                  <ChevronRight className="h-4 w-4 text-ink-400" strokeWidth={2} />
+                </Link>
+              </nav>
+
+              <p className="font-serif-display mt-5 text-center text-[13px] italic text-ink-400">
+                A calmer mind, one book at a time.
+              </p>
+            </div>
           </div>
-
-          <div className="mt-4">
-            <SyncSection />
-          </div>
-
-          <nav
-            aria-label="Profile options"
-            className="mt-4 divide-y divide-cream-200 rounded-3xl border border-line bg-card"
-            style={{ boxShadow: "0 12px 32px -24px rgba(43,42,38,0.3)" }}
-          >
-            <Link
-              href="/how-to-use"
-              className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-cream-100/60"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cream-100 text-ink-600">
-                <BookOpenText className="h-[18px] w-[18px]" strokeWidth={1.8} />
-              </span>
-              <span className="flex-1 text-[14px] font-medium text-ink-900">How to Use</span>
-              <span className="text-[12px] tabular-nums text-ink-400">Guide</span>
-              <ChevronRight className="h-4 w-4 text-ink-400" strokeWidth={2} />
-            </Link>
-
-            <Link
-              href="/about"
-              className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-cream-100/60"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cream-100 text-ink-600">
-                <Info className="h-[18px] w-[18px]" strokeWidth={1.8} />
-              </span>
-              <span className="flex-1 text-[14px] font-medium text-ink-900">About</span>
-              <span className="text-[12px] tabular-nums text-ink-400">Privacy & version</span>
-              <ChevronRight className="h-4 w-4 text-ink-400" strokeWidth={2} />
-            </Link>
-
-            <Link
-              href="/library?ownership=want-to-buy"
-              className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-cream-100/60"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cream-100 text-ink-600">
-                <Heart className="h-[18px] w-[18px]" strokeWidth={1.8} />
-              </span>
-              <span className="flex-1 text-[14px] font-medium text-ink-900">My Wishlist</span>
-              <span className="text-[12px] tabular-nums text-ink-400">
-                {wishlist.length} {wishlist.length === 1 ? "book" : "books"}
-              </span>
-              <ChevronRight className="h-4 w-4 text-ink-400" strokeWidth={2} />
-            </Link>
-
-            <Link
-              href="/backups"
-              className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-cream-100/60"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cream-100 text-ink-600">
-                <DatabaseBackup className="h-[18px] w-[18px]" strokeWidth={1.8} />
-              </span>
-              <span className="flex-1 text-[14px] font-medium text-ink-900">Backups</span>
-              <span className="text-[12px] tabular-nums text-ink-400">Cloud & JSON</span>
-              <ChevronRight className="h-4 w-4 text-ink-400" strokeWidth={2} />
-            </Link>
-
-            <Link
-              href="/import"
-              className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-cream-100/60"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cream-100 text-ink-600">
-                <Upload className="h-[18px] w-[18px]" strokeWidth={1.8} />
-              </span>
-              <span className="flex-1 text-[14px] font-medium text-ink-900">Import Library</span>
-              <span className="text-[12px] tabular-nums text-ink-400">Goodreads & StoryGraph</span>
-              <ChevronRight className="h-4 w-4 text-ink-400" strokeWidth={2} />
-            </Link>
-
-            <Link
-              href="/settings"
-              className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-cream-100/60"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cream-100 text-ink-600">
-                <Settings className="h-[18px] w-[18px]" strokeWidth={1.8} />
-              </span>
-              <span className="flex-1 text-[14px] font-medium text-ink-900">Settings</span>
-              <span className="text-[12px] tabular-nums text-ink-400">Theme</span>
-              <ChevronRight className="h-4 w-4 text-ink-400" strokeWidth={2} />
-            </Link>
-          </nav>
-
-          <p className="font-serif-display mt-5 text-center text-[13px] italic text-ink-400">
-            A calmer mind, one book at a time.
-          </p>
         </main>
-
-        <BottomNav active="profile" />
       </div>
+
+      <BottomNav active="profile" />
     </div>
   );
 }

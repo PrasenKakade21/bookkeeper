@@ -10,6 +10,7 @@ import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, FileUp, LoaderCircle, TriangleAlert } from "lucide-react";
 import BackButton from "@/components/BackButton";
+import BottomNav from "@/components/BottomNav";
 import { StatusPill } from "@/components/BookListRow";
 import { STATUS_LABEL, findDuplicates } from "@/data/books";
 import {
@@ -170,9 +171,8 @@ export default function ImportPage() {
   };
 
   return (
-    <div className="flex min-h-dvh justify-center bg-cream-100">
-      <div className="relative min-h-dvh w-full max-w-[430px] bg-cream-50 pb-16 sm:border-x sm:border-line">
-        <main className="px-5 pt-6">
+    <div className="min-h-dvh bg-cream-50 md:pl-60 lg:pl-64">
+      <main className="mx-auto w-full max-w-3xl px-5 pb-16 pt-6 sm:px-8 md:pt-10">
           <div className="flex items-center gap-3">
             <BackButton fallbackHref="/add" />
             <h1 className="font-serif-display text-[22px] font-semibold text-ink-900">
@@ -379,8 +379,8 @@ export default function ImportPage() {
               </button>
             </div>
           ) : null}
-        </main>
-      </div>
+      </main>
+      <BottomNav desktopOnly />
     </div>
   );
 }

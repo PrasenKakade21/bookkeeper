@@ -8,6 +8,7 @@ import { ArrowDownLeft, ArrowUpRight, Barcode, Bookmark, BookOpen, Check, Chevro
 import BackButton from "@/components/BackButton";
 import BarcodeScanner from "@/components/BarcodeScanner";
 import BookCover from "@/components/BookCover";
+import BottomNav from "@/components/BottomNav";
 import OpenLibrarySearch from "@/components/OpenLibrarySearch";
 import { DismissBackdrop, useDropdownDismiss, useDropdownFlip } from "@/components/useDropdownDismiss";
 import { OWNERSHIP_LABEL, STATUS_LABEL, findDuplicates, fromDateInputValue, hasLoan, toDateInputValue, type Book, type BookStatus, type Ownership } from "@/data/books";
@@ -287,116 +288,172 @@ export default function AddBookPage() {
   };
 
   return (
-    <div className="flex min-h-dvh justify-center bg-cream-100">
-      <div className="relative min-h-dvh w-full max-w-[430px] bg-cream-50 pb-10 sm:border-x sm:border-line">
-        <main className="px-5 pt-6">
+    <div className="min-h-dvh bg-cream-50 md:pl-60 lg:pl-64">
+      <div className="relative mx-auto min-h-dvh w-full max-w-4xl px-5 pb-16 pt-6 sm:px-8 md:pt-10">
+        <main>
           <div className="flex items-center gap-3">
-            <BackButton fallbackHref="/" />
-            <h1 className="font-serif-display flex-1 text-center text-[20px] font-semibold text-ink-900">
+            <BackButton fallbackHref="/home" />
+            <h1 className="font-serif-display flex-1 text-center text-[20px] font-semibold text-ink-900 md:text-[24px]">
               Add Book
             </h1>
             <span className="w-10" aria-hidden />
           </div>
 
-          <div className="mt-5 flex items-center gap-2">
-            <div className="min-w-0 flex-1">
-              <OpenLibrarySearch onSelect={applyHit} />
-            </div>
-            <button
-              onClick={() => {
-                setIsbnState("idle");
-                setScannerOpen(true);
-              }}
-              aria-label="Scan book barcode"
-              title="Scan book barcode"
-              className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-full border border-line bg-card text-ink-600 transition-colors hover:bg-cream-100 hover:text-ink-900"
-            >
-              <Barcode className="h-5 w-5" strokeWidth={1.9} />
-            </button>
-          </div>
-          {isbnState !== "idle" ? (
-            <p className="mt-2 flex items-center gap-1.5 text-[12.5px] tabular-nums text-ink-600" aria-live="polite">
-              {isbnState === "looking" ? (
-                <>
-                  <LoaderCircle className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
-                  Looking up ISBN {scannedIsbn} on Open Library…
-                </>
-              ) : (
-                <>
-                  No match for ISBN {scannedIsbn} — add it manually below.
-                </>
-              )}
-            </p>
-          ) : null}
-
-          <div className="mt-3">
-            {attached ? (
-              <div className="flex items-center gap-3 rounded-2xl border border-forest-500 bg-card px-4 py-3">
-                <span className="shrink-0 rounded-full bg-cream-100 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-ink-900">
-                  {attached.kind.toUpperCase()}
-                </span>
+          <div className="mt-5 md:mt-8 md:grid md:grid-cols-12 md:items-start md:gap-8">
+            <div className="md:sticky md:top-8 md:col-span-5">
+              <div className="flex items-center gap-2">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13.5px] font-medium text-ink-900">
-                    {attached.filename}
-                  </p>
-                  <p className="text-[12.5px] text-ink-600">
-                    Ebook attached — saving creates a book you can read here.
-                  </p>
+                  <OpenLibrarySearch onSelect={applyHit} />
                 </div>
                 <button
-                  onClick={() => void detachEbook()}
-                  aria-label="Remove attached ebook"
-                  title="Remove attached ebook"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-400 transition-colors hover:bg-cream-100 hover:text-ink-900"
+                  onClick={() => {
+                    setIsbnState("idle");
+                    setScannerOpen(true);
+                  }}
+                  aria-label="Scan book barcode"
+                  title="Scan book barcode"
+                  className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-full border border-line bg-card text-ink-600 transition-colors hover:bg-cream-100 hover:text-ink-900"
                 >
-                  <X className="h-4 w-4" strokeWidth={2} />
+                  <Barcode className="h-5 w-5" strokeWidth={1.9} />
                 </button>
               </div>
-            ) : (
-              <button
-                onClick={openEbookPicker}
-                disabled={ebookBusy}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-line bg-card px-4 py-3.5 text-[14px] font-medium text-ink-600 transition-colors hover:border-forest-500 hover:text-ink-900 disabled:opacity-60"
-              >
-                {ebookBusy ? (
-                  <>
-                    <LoaderCircle className="h-4 w-4 animate-spin" strokeWidth={2} />
-                    {ebookStage || "Reading file…"}
-                  </>
-                ) : (
-                  <span className="flex flex-col items-center gap-1 leading-snug">
-                    <FileUp className="h-5 w-5" strokeWidth={2} />
-                    <span>Attach ebook file</span>
-                    <span className="text-[12px] font-normal text-ink-400">
-                      EPUB · PDF · MOBI · AZW · AZW3 · FB2 · TXT
-                    </span>
-                  </span>
-                )}
-              </button>
-            )}
-            {ebookError ? (
-              <p className="mt-2 text-[12.5px] text-[#a33b2e] dark:text-[#e08a7d]" role="alert">
-                {ebookError}
-              </p>
-            ) : null}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".epub,.pdf,.mobi,.azw,.azw3,.fb2,.txt,application/epub+zip,application/pdf"
-              className="hidden"
-              aria-hidden
-              tabIndex={-1}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (file) void pickEbookFile(file);
-              }}
-            />
-          </div>
+              {isbnState !== "idle" ? (
+                <p className="mt-2 flex items-center gap-1.5 text-[12.5px] tabular-nums text-ink-600" aria-live="polite">
+                  {isbnState === "looking" ? (
+                    <>
+                      <LoaderCircle className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
+                      Looking up ISBN {scannedIsbn} on Open Library…
+                    </>
+                  ) : (
+                    <>
+                      No match for ISBN {scannedIsbn} — add it manually below.
+                    </>
+                  )}
+                </p>
+              ) : null}
 
-          <h2 className="font-serif-display mt-6 text-[16px] font-semibold text-ink-900">
-            Or add manually
-          </h2>
+              <div className="mt-3">
+                {attached ? (
+                  <div className="flex items-center gap-3 rounded-2xl border border-forest-500 bg-card px-4 py-3">
+                    <span className="shrink-0 rounded-full bg-cream-100 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-ink-900">
+                      {attached.kind.toUpperCase()}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[13.5px] font-medium text-ink-900">
+                        {attached.filename}
+                      </p>
+                      <p className="text-[12.5px] text-ink-600">
+                        Ebook attached — saving creates a book you can read here.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => void detachEbook()}
+                      aria-label="Remove attached ebook"
+                      title="Remove attached ebook"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-400 transition-colors hover:bg-cream-100 hover:text-ink-900"
+                    >
+                      <X className="h-4 w-4" strokeWidth={2} />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={openEbookPicker}
+                    disabled={ebookBusy}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-line bg-card px-4 py-3.5 text-[14px] font-medium text-ink-600 transition-colors hover:border-forest-500 hover:text-ink-900 disabled:opacity-60"
+                  >
+                    {ebookBusy ? (
+                      <>
+                        <LoaderCircle className="h-4 w-4 animate-spin" strokeWidth={2} />
+                        {ebookStage || "Reading file…"}
+                      </>
+                    ) : (
+                      <span className="flex flex-col items-center gap-1 leading-snug">
+                        <FileUp className="h-5 w-5" strokeWidth={2} />
+                        <span>Attach ebook file</span>
+                        <span className="text-[12px] font-normal text-ink-400">
+                          EPUB · PDF · MOBI · AZW · AZW3 · FB2 · TXT
+                        </span>
+                      </span>
+                    )}
+                  </button>
+                )}
+                {ebookError ? (
+                  <p className="mt-2 text-[12.5px] text-[#a33b2e] dark:text-[#e08a7d]" role="alert">
+                    {ebookError}
+                  </p>
+                ) : null}
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".epub,.pdf,.mobi,.azw,.azw3,.fb2,.txt,application/epub+zip,application/pdf"
+                  className="hidden"
+                  aria-hidden
+                  tabIndex={-1}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (file) void pickEbookFile(file);
+                  }}
+                />
+              </div>
+
+              <div className="mt-5 hidden md:block">
+                <span className="mb-1.5 block text-[13px] font-medium text-ink-900">
+                  Cover preview <span className="font-normal text-ink-400">(optional)</span>
+                </span>
+                <div className="flex items-center gap-4 rounded-2xl border border-line bg-card p-4">
+                  {isRemoteCover ? (
+                    <span className="block h-[96px] w-[68px] shrink-0 overflow-hidden rounded-[8px] border border-line">
+                      <Image
+                        src={coverProxyUrl(coverUrl as string)}
+                        alt="Selected cover"
+                        width={68}
+                        height={96}
+                        className="h-full w-full object-cover"
+                      />
+                    </span>
+                  ) : (
+                    <BookCover book={preview} size="row" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    {isRemoteCover ? (
+                      <>
+                        <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink-900">
+                          <Check className="h-3.5 w-3.5 text-forest-600" strokeWidth={2.4} />
+                          Illustrated cover
+                        </p>
+                        <p className="mt-0.5 text-[12.5px] text-ink-600">
+                          From Open Library{sourceYear ? ` · ${sourceYear}` : ""}.
+                        </p>
+                        <button
+                          onClick={() => {
+                            setCoverUrl(null);
+                            setSourceYear(null);
+                          }}
+                          className="mt-1.5 inline-flex items-center gap-1 text-[12.5px] font-medium text-ink-600 hover:text-ink-900"
+                        >
+                          <X className="h-3.5 w-3.5" strokeWidth={2} />
+                          Use typographic cover instead
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-[13px] font-medium text-ink-900">Typographic cover</p>
+                        <p className="mt-0.5 text-[12.5px] leading-relaxed text-ink-600">
+                          Search above to find an illustrated cover, or keep this quiet
+                          typographic one.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-6 md:col-span-7 md:mt-0">
+              <h2 className="font-serif-display text-[16px] font-semibold text-ink-900 md:text-[18px]">
+                Or add manually
+              </h2>
 
           <div className="mt-3 flex flex-col gap-4">
             <Field label="Title">
@@ -451,7 +508,7 @@ export default function AddBookPage() {
               </Field>
             </div>
 
-            <div>
+            <div className="md:hidden">
               <span className="mb-1.5 block text-[13px] font-medium text-ink-900">
                 Cover <span className="font-normal text-ink-400">(optional)</span>
               </span>
@@ -705,12 +762,16 @@ export default function AddBookPage() {
               Save Book
             </button>
           </div>
+            </div>
+          </div>
         </main>
       </div>
 
       {scannerOpen ? (
         <BarcodeScanner onDetected={handleScanned} onClose={() => setScannerOpen(false)} />
       ) : null}
+
+      <BottomNav desktopOnly />
     </div>
   );
 }

@@ -28,12 +28,12 @@ export default function WelcomePage() {
   const router = useRouter();
 
   useEffect(() => {
-    if (isOnboardingDone()) router.replace("/");
+    if (isOnboardingDone()) router.replace("/home");
   }, [router]);
 
   return (
-    <div className="flex min-h-dvh justify-center bg-cream-100">
-      <div className="flex min-h-dvh w-full max-w-[430px] flex-col bg-cream-50 px-6 pb-10 pt-14 sm:border-x sm:border-line">
+    <div className="flex min-h-dvh items-center justify-center bg-cream-50 sm:bg-cream-100 sm:px-6 sm:py-12">
+      <div className="flex min-h-dvh w-full max-w-lg flex-col px-6 pb-10 pt-14 sm:min-h-0 sm:rounded-3xl sm:border sm:border-line sm:bg-card sm:p-8 sm:shadow-sm">
         <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#eef2e8] text-forest-600 dark:bg-[#2c3830] dark:text-[#9db8a1]">
           <BookOpenText className="h-7 w-7" strokeWidth={1.6} />
         </span>
@@ -49,7 +49,7 @@ export default function WelcomePage() {
           {POINTS.map((p) => (
             <div
               key={p.title}
-              className="flex items-start gap-3.5 rounded-3xl border border-line bg-card px-4 py-4"
+              className="flex items-start gap-3.5 rounded-3xl border border-line bg-card px-4 py-4 sm:bg-cream-50"
             >
               <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-cream-100 text-forest-600">
                 <p.icon className="h-5 w-5" strokeWidth={1.7} />

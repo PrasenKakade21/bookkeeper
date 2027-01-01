@@ -13,8 +13,11 @@ import {
 import type { Book, BookKind, BookStatus, Ownership, ReadingSession } from "@/data/books";
 import { normalizeBookAxes } from "@/data/books";
 import { authClient } from "@/lib/auth-client";
-import { dbInit } from "@/lib/db/client";
+import { dbInit, onDbDataChanged, onDbRoleChange } from "@/lib/db/client";
+import type { DbRole } from "@/lib/db/client";
+import { ensurePersistentStorage } from "@/lib/localbooks/files";
 import {
+  bulkInsertBooks,
   clearActiveSessionRow,
   getActiveSessionRow,
   insertBook,
@@ -91,8 +94,13 @@ interface BooksContextValue {
   activeSession: ActiveSession | null;
   /** False until the OPFS database has loaded (or failed over to memory). */
   ready: boolean;
-  /** Set when the on-device DB is unavailable (e.g. second tab holds the lock). */
+  /** Set when no tab can reach the on-device DB (storage blocked, no leader). */
   dbError: string | null;
+  /** Last on-device write failure (optimistic state stands; reload reconciles). */
+  writeError: string | null;
+  clearWriteError: () => void;
+  /** Leader owns the worker; follower proxies SQL to the leader's tab. */
+  dbRole: DbRole | null;
   /** How this run's library was first populated (null until ready). */
   dataSource: LibrarySource;
   addBook: (input: NewBookInput) => Promise<Book>;
@@ -289,10 +297,24 @@ export function BooksProvider({ children }: { children: ReactNode }) {
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
   const [ready, setReady] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
+  const [writeError, setWriteError] = useState<string | null>(null);
+  const clearWriteError = useCallback(() => setWriteError(null), []);
+  const reportWriteError = useCallback((message: string) => {
+    setWriteError(message);
+  }, []);
   const [dataSource, setDataSource] = useState<LibrarySource>(null);
-  // False when the worker is unavailable (second-tab lock, crash): the
-  // ledger keeps working in memory and writes skip persistence.
+  const [dbRole, setDbRole] = useState<DbRole | null>(null);
+  // False in memory mode (no worker, no leader): the ledger keeps working
+  // in memory and writes skip persistence. Followers keep it true — their
+  // writes proxy to the leader tab.
   const dbAvailable = useRef(true);
+  // Live mirror of dbRole for event callbacks (role state would go stale).
+  const roleRef = useRef<DbRole | null>(null);
+  // Set when the user edits while disconnected; reconnecting then replaces
+  // those in-memory changes with the saved library (with a notice).
+  const memoryDirty = useRef(false);
+  const refreshRef = useRef<() => Promise<void>>(async () => {});
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Load the OPFS ledger after mount (avoids SSR hydration mismatch).
   // First launch with an empty DB imports the legacy localStorage ledger
@@ -301,7 +323,13 @@ export function BooksProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
-        await dbInit();
+        const { role } = await dbInit();
+        // Browsers may evict OPFS of idle sites; ask once per boot to mark
+        // site storage persistent (best-effort inside, sticky per origin).
+        await ensurePersistentStorage();
+        roleRef.current = role;
+        dbAvailable.current = role !== "memory";
+        if (!cancelled) setDbRole(role);
         const [storedBooks, storedSessions, storedActive] = await Promise.all([
           listBooks(),
           listSessions(),
@@ -365,9 +393,11 @@ export function BooksProvider({ children }: { children: ReactNode }) {
           }
         }
       } catch (e) {
-        // OPFS unavailable (second tab holds the sahpool lock, private mode,
-        // worker crash): run in memory so the app stays usable.
+        // No worker and no reachable leader (storage blocked, bus
+        // unsupported): run in memory so the app stays usable.
         if (!cancelled) {
+          roleRef.current = "memory";
+          setDbRole("memory");
           dbAvailable.current = false;
            
           setDataSource("memory");
@@ -395,19 +425,24 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       finishedMonth: input.status === "read" ? new Date().getMonth() : undefined,
     });
     setBooks((prev) => [...prev, book]);
+    if (!dbAvailable.current) memoryDirty.current = true;
     if (dbAvailable.current) {
       try {
         await insertBook(book);
-      } catch {
-        // State already updated; a reload re-reads the DB.
+      } catch (e) {
+        // Optimistic state stands; a reload re-reads the DB.
+        reportWriteError(
+          `Couldn't save "${book.title}" on this device — reload to reconcile. Details: ${e instanceof Error ? e.message : String(e)}`,
+        );
       }
     }
     return book;
-  }, []);
+  }, [reportWriteError]);
 
   /**
-   * Bulk insert for library imports: one state update, sequential row
-   * writes with periodic yields so the progress bar paints on large files.
+   * Bulk insert for library imports: one state update, batched
+   * transactional writes (~200 rows per worker round-trip) with progress
+   * between chunks so the progress bar paints on large files.
    * Sync picks the rows up via updated_at like any other add.
    */
   const bulkAddBooks = useCallback(
@@ -424,24 +459,28 @@ export function BooksProvider({ children }: { children: ReactNode }) {
         }),
       );
       setBooks((prev) => [...prev, ...books]);
+      if (!dbAvailable.current) memoryDirty.current = true;
       if (dbAvailable.current) {
-        for (let i = 0; i < books.length; i++) {
-          try {
-            await insertBook(books[i]);
-          } catch {
-            // State already updated; a reload re-reads the DB.
+        try {
+          // State already updated; a reload re-reads the DB.
+          const { failed } = await bulkInsertBooks(books, onProgress);
+          if (failed > 0) {
+            reportWriteError(
+              `Couldn't save ${failed} of ${books.length} imported books on this device — reload to reconcile.`,
+            );
           }
-          if (i % 20 === 0 || i === books.length - 1) {
-            onProgress?.(i + 1, books.length);
-            await new Promise((r) => setTimeout(r, 0));
-          }
+        } catch (e) {
+          reportWriteError(
+            `Couldn't save ${books.length} imported books on this device — reload to reconcile. Details: ${e instanceof Error ? e.message : String(e)}`,
+          );
+          onProgress?.(books.length, books.length);
         }
       } else {
         onProgress?.(books.length, books.length);
       }
       return books;
     },
-    [],
+    [reportWriteError],
   );
 
   const updateBook = useCallback(
@@ -449,15 +488,19 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       const current = books.find((b) => b.id === id);
       const merged = current ? { ...current, ...patch } : null;
       setBooks((prev) => prev.map((b) => (b.id === id ? { ...b, ...patch } : b)));
+      if (!dbAvailable.current) memoryDirty.current = true;
       if (merged && dbAvailable.current) {
         try {
           await updateBookRow(merged);
-        } catch {
+        } catch (e) {
           // Optimistic state stands; DB reconciles on next load.
+          reportWriteError(
+            `Couldn't save changes to "${merged.title}" on this device — reload to reconcile. Details: ${e instanceof Error ? e.message : String(e)}`,
+          );
         }
       }
     },
-    [books],
+    [books, reportWriteError],
   );
 
   const deleteBook = useCallback(
@@ -482,11 +525,15 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       setBooks((prev) => prev.filter((b) => b.id !== id));
     setSessions((prev) => prev.filter((s) => s.bookId !== id));
     setActiveSession((prev) => (prev?.bookId === id ? null : prev));
+    if (!dbAvailable.current) memoryDirty.current = true;
     if (dbAvailable.current) {
       try {
         await softDeleteBook(id);
-      } catch {
+      } catch (e) {
         // Optimistic state stands; the row reappears after reload.
+        reportWriteError(
+          `Couldn't delete "${doomed?.title ?? "book"}" on this device — reload to reconcile. Details: ${e instanceof Error ? e.message : String(e)}`,
+        );
       }
     }
     // Best-effort immediate server delete when signed in — otherwise the
@@ -500,7 +547,7 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       // Tombstone sync covers it.
     }
     },
-    [books],
+    [books, reportWriteError],
   );
 
   const enrichBook = useCallback(
@@ -529,15 +576,19 @@ export function BooksProvider({ children }: { children: ReactNode }) {
         },
       };
       setBooks((prev) => prev.map((b) => (b.id === id ? merged : b)));
+      if (!dbAvailable.current) memoryDirty.current = true;
       if (dbAvailable.current) {
         try {
           await updateBookRow(merged);
-        } catch {
+        } catch (e) {
           // Optimistic state stands.
+          reportWriteError(
+            `Couldn't save enrichment for "${merged.title}" on this device — reload to reconcile. Details: ${e instanceof Error ? e.message : String(e)}`,
+          );
         }
       }
     },
-    [books],
+    [books, reportWriteError],
   );
 
   const getBook = useCallback(
@@ -575,23 +626,30 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       if (merged) {
         setBooks((prev) => prev.map((b) => (b.id === bookId ? merged : b)));
       }
+      if (!dbAvailable.current) memoryDirty.current = true;
       if (dbAvailable.current) {
         try {
           await insertSession(session);
-        } catch {
+        } catch (e) {
           // History is append-only; state stands.
+          reportWriteError(
+            `Couldn't save your reading session on this device — reload to reconcile. Details: ${e instanceof Error ? e.message : String(e)}`,
+          );
         }
         if (merged) {
           try {
             await updateBookRow(merged);
-          } catch {
+          } catch (e) {
             // State stands.
+            reportWriteError(
+              `Couldn't save progress for "${merged.title}" on this device — reload to reconcile. Details: ${e instanceof Error ? e.message : String(e)}`,
+            );
           }
         }
       }
       return session;
     },
-    [books],
+    [books, reportWriteError],
   );
 
   const getSessions = useCallback(
@@ -607,25 +665,33 @@ export function BooksProvider({ children }: { children: ReactNode }) {
   const startSession = useCallback(async (bookId: string, startPage: number) => {
     const next = { bookId, startedAt: Date.now(), startPage };
     setActiveSession(next);
+    if (!dbAvailable.current) memoryDirty.current = true;
     if (dbAvailable.current) {
       try {
         await setActiveSessionRow(next);
-      } catch {
+      } catch (e) {
         // In-memory session still works.
+        reportWriteError(
+          `Couldn't save your live timer on this device — it still works for now. Details: ${e instanceof Error ? e.message : String(e)}`,
+        );
       }
     }
-  }, []);
+  }, [reportWriteError]);
 
   const endActiveSession = useCallback(async () => {
     setActiveSession(null);
+    if (!dbAvailable.current) memoryDirty.current = true;
     if (dbAvailable.current) {
       try {
         await clearActiveSessionRow();
-      } catch {
+      } catch (e) {
         // State stands.
+        reportWriteError(
+          `Couldn't end the live timer on this device — reload to reconcile. Details: ${e instanceof Error ? e.message : String(e)}`,
+        );
       }
     }
-  }, []);
+  }, [reportWriteError]);
 
   const refresh = useCallback(async () => {
     if (!dbAvailable.current) return;
@@ -638,10 +704,54 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       setBooks(nextBooks);
       setSessions(nextSessions);
       setActiveSession(nextActive);
-    } catch {
+    } catch (e) {
       // Keep the current in-memory state on read failure.
+      reportWriteError(
+        `Couldn't reload the on-device library — showing current state. Details: ${e instanceof Error ? e.message : String(e)}`,
+      );
     }
-  }, []);
+  }, [reportWriteError]);
+
+  // Cross-tab leg changes and leader announcements (Phase 1). The leader
+  // needs nothing here (same DB); a tab stepping up to follower reloads
+  // from the leader, and follower data-changed events debounce into one
+  // refresh so imports don't strobe the shelf.
+  // Keep the latest refresh reachable from bus callbacks (every render,
+  // inside an effect so no ref is touched during render).
+  useEffect(() => {
+    refreshRef.current = refresh;
+  });
+  useEffect(() => {
+    const offRole = onDbRoleChange((r) => {
+      const was = roleRef.current;
+      roleRef.current = r;
+      setDbRole(r);
+      dbAvailable.current = r !== "memory";
+      if (r === "follower" && was !== "follower") {
+        setDbError(null);
+        if (memoryDirty.current) {
+          memoryDirty.current = false;
+          reportWriteError(
+            "Reconnected to your open tab — showing the saved library. Changes made while disconnected were replaced.",
+          );
+        }
+        void refreshRef.current();
+      }
+    });
+    const offData = onDbDataChanged(() => {
+      if (roleRef.current !== "follower") return;
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+      refreshTimer.current = setTimeout(() => {
+        refreshTimer.current = null;
+        void refreshRef.current();
+      }, 750);
+    });
+    return () => {
+      offRole();
+      offData();
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+    };
+  }, [reportWriteError]);
 
   const value = useMemo(
     () => ({
@@ -650,6 +760,9 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       activeSession,
       ready,
       dbError,
+      writeError,
+      clearWriteError,
+      dbRole,
       dataSource,
       addBook,
       bulkAddBooks,
@@ -669,6 +782,9 @@ export function BooksProvider({ children }: { children: ReactNode }) {
       activeSession,
       ready,
       dbError,
+      writeError,
+      clearWriteError,
+      dbRole,
       addBook,
       bulkAddBooks,
       updateBook,

@@ -1,22 +1,22 @@
 "use client";
 
 /**
- * Kindle (MOBI/AZW/AZW3) + FB2 reader driven by foliate-js.
+ * Reflowable ebook reader (EPUB, Kindle MOBI/AZW/AZW3, and FB2) driven by foliate-js.
  *
  * Uses the library's View custom element (driven imperatively — created via
  * document.createElement, never JSX) with the book pre-parsed by makeBook so
- * the TOC is available before opening. makeBook takes a File/Blob directly,
+ * the TOC is available before opening. makeBook takes a File directly,
  * so there is no URL-string type-detection trap: bytes are fetched from the
- * blob URL and passed as a Blob.
+ * blob URL and wrapped in a File with a real filename.
  *
  * Position is the book-level 0-1 fraction from the view's "relocate" event,
- * saved as a fixed-precision string (CFIs exist too, but fractions are the
- * stable resume format across foliate versions). Progress maps straight onto
- * the End Session dialog's percent mode.
+ * saved as a fixed-precision string (legacy EPUB CFIs are also accepted on
+ * initial open for smooth migration). Progress maps straight onto the End
+ * Session dialog's percent mode.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, List, Minus, Plus, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, List, Minus, Plus, X } from "lucide-react";
 import type {
   FoliateBook,
   FoliateRelocateDetail,
@@ -25,12 +25,92 @@ import type {
 } from "foliate-js/view.js";
 import BackButton from "@/components/BackButton";
 import ReaderLoading from "./ReaderLoading";
-import { ChapterTree, type LocalTocEntry, type TocNode } from "./EpubReader";
+
+export interface LocalTocEntry {
+  label: string;
+  href: string;
+}
+
+export interface TocNode {
+  label: string;
+  href: string;
+  children: TocNode[];
+}
+
+interface ChapterTreeProps {
+  nodes: TocNode[];
+  depth: number;
+  currentHref: string | null;
+  expanded: Set<string>;
+  onToggle: (href: string) => void;
+  onSelect: (href: string) => void;
+}
+
+export function ChapterTree({ nodes, depth, currentHref, expanded, onToggle, onSelect }: ChapterTreeProps) {
+  return (
+    <ul className="flex flex-col">
+      {nodes.map((node) => {
+        const hasKids = node.children.length > 0;
+        const isOpen = expanded.has(node.href);
+        const active = node.href === currentHref;
+        return (
+          <li key={node.href}>
+            <div
+              className={`flex items-center gap-1 rounded-lg ${
+                active ? "bg-cream-100 dark:bg-cream-300/10" : ""
+              }`}
+              style={{ paddingLeft: depth * 16 }}
+            >
+              {hasKids ? (
+                <button
+                  type="button"
+                  aria-label={isOpen ? `Collapse ${node.label}` : `Expand ${node.label}`}
+                  aria-expanded={isOpen}
+                  onClick={() => onToggle(node.href)}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-600 transition-colors hover:bg-cream-100 hover:text-ink-900"
+                >
+                  {isOpen ? (
+                    <ChevronDown className="h-4 w-4" strokeWidth={2} />
+                  ) : (
+                    <ChevronRight className="h-4 w-4" strokeWidth={2} />
+                  )}
+                </button>
+              ) : (
+                <span className="w-8 shrink-0" aria-hidden="true" />
+              )}
+              <button
+                type="button"
+                onClick={() => onSelect(node.href)}
+                className={`min-w-0 flex-1 truncate px-2 py-2 text-left text-sm transition-colors hover:text-ink-900 ${
+                  active ? "font-semibold text-ink-900" : "text-ink-600"
+                }`}
+              >
+                {node.label}
+              </button>
+            </div>
+            {hasKids && isOpen && (
+              <ChapterTree
+                nodes={node.children}
+                depth={depth + 1}
+                currentHref={currentHref}
+                expanded={expanded}
+                onToggle={onToggle}
+                onSelect={onSelect}
+              />
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 interface FoliateReaderProps {
   src: string;
   title: string;
-  /** Saved 0-1 fraction string, or null to start from the top. */
+  /** Original filename (used by foliate-js container sniffing for EPUB/FB2/MOBI). */
+  fileName?: string;
+  /** Saved 0-1 fraction string (or legacy EPUB CFI), or null to start from the top. */
   initialFraction: string | null;
   dark: boolean;
   onPosition: (fraction: string) => void;
@@ -97,6 +177,7 @@ function baseName(href: string): string {
 export default function FoliateReader({
   src,
   title,
+  fileName,
   initialFraction,
   dark,
   onPosition,
@@ -169,9 +250,14 @@ export default function FoliateReader({
         setStage("Unpacking book…");
         const blob = await (await fetch(src)).blob();
         if (cancelled) return;
+        // Wrap in a File with a real filename so foliate-js ZIP sniffers
+        // (`isCBZ`/`isFBZ`) never see `file.name === undefined` on EPUBs.
+        const file = new File([blob], fileName || "book.epub", {
+          type: blob.type || "application/epub+zip",
+        });
         // Parse once up front: the TOC is needed for the chapter tree, and
         // the same book object opens the view (no double parse).
-        book = await makeBook(blob);
+        book = await makeBook(file);
         bookRef.current = book;
 
         setStage("Finding chapters…");
@@ -214,7 +300,13 @@ export default function FoliateReader({
         await view.open(book);
         if (cancelled || timedOut) return;
         const startAt = parseFraction(initialFraction);
-        view.init({ lastLocation: startAt != null ? { fraction: startAt } : undefined });
+        const lastLocation =
+          startAt != null
+            ? { fraction: startAt }
+            : initialFraction?.startsWith("epubcfi(")
+              ? initialFraction
+              : undefined;
+        view.init({ lastLocation });
         if (cancelled || timedOut) return;
       } catch (err) {
         if (!cancelled) {

@@ -15,8 +15,8 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-dvh justify-center bg-cream-100">
-          <div className="w-full max-w-[430px] bg-cream-50 px-5 pt-6 sm:border-x sm:border-line">
+        <div className="flex min-h-dvh items-center justify-center bg-cream-50 sm:bg-cream-100 sm:px-6 sm:py-12">
+          <div className="w-full max-w-md px-5 py-10 sm:rounded-3xl sm:border sm:border-line sm:bg-card sm:p-8 sm:shadow-sm">
             <p className="py-10 text-center text-[13px] text-ink-400">Loading…</p>
           </div>
         </div>
@@ -30,11 +30,11 @@ export default function LoginPage() {
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  // Where to land after auth: "/" from onboarding, "/profile" from settings.
+  // Where to land after auth: "/home" from onboarding, "/profile" from settings.
   const rawNext = searchParams.get("next");
   const next =
-    rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/";
-  const backFallback = next === "/" ? "/get-started" : next;
+    rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/home";
+  const backFallback = next === "/home" ? "/get-started" : next;
   const [mode, setMode] = useState<"in" | "up">(
     searchParams.get("mode") === "up" ? "up" : "in",
   );
@@ -88,9 +88,9 @@ function LoginForm() {
   };
 
   return (
-    <div className="flex min-h-dvh justify-center bg-cream-100">
-      <div className="relative min-h-dvh w-full max-w-[430px] bg-cream-50 pb-10 sm:border-x sm:border-line">
-        <main className="px-5 pt-6">
+    <div className="flex min-h-dvh items-center justify-center bg-cream-50 sm:bg-cream-100 sm:px-6 sm:py-12">
+      <div className="relative w-full max-w-md sm:rounded-3xl sm:border sm:border-line sm:bg-card sm:p-8 sm:shadow-sm">
+        <main className="px-5 pb-10 pt-6 sm:p-0">
           <div className="flex items-center gap-3">
             <BackButton fallbackHref={backFallback} />
             <h1 className="font-serif-display flex-1 text-center text-[20px] font-semibold text-ink-900">
@@ -99,7 +99,7 @@ function LoginForm() {
             <span className="w-10" aria-hidden />
           </div>
 
-          <div className="mt-6 rounded-3xl border border-line bg-card p-5 text-center">
+          <div className="mt-6 rounded-3xl border border-line bg-card p-5 text-center sm:bg-cream-50">
             <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#eef2e8] text-forest-600 dark:bg-[#2c3830] dark:text-[#9db8a1]">
               <BookOpenText className="h-5 w-5" strokeWidth={1.7} />
             </span>
@@ -112,7 +112,7 @@ function LoginForm() {
             </p>
           </div>
 
-          <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl border border-line bg-card p-1.5">
+          <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl border border-line bg-card p-1.5 sm:bg-cream-50">
             {(["in", "up"] as const).map((m) => (
               <button
                 key={m}

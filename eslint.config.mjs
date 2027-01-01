@@ -12,6 +12,11 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vendored browser worker bundles & local SDKs:
+    "vendor/**",
+    "public/pdf.worker.min.mjs",
+    "public/sqlite/sqlite3.mjs",
+    "public/sqlite/sqlite3.wasm",
   ]),
 ]);
 

@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, CloudOff, LoaderCircle, RefreshCw } from "lucide-react";
 import { signOut, useSession } from "@/lib/auth-client";
-import { readMarks } from "@/lib/sync/engine";
-import { readSyncStatus, runSyncShared } from "@/lib/sync/auto";
+import { clearMarks, readMarks } from "@/lib/sync/engine";
+import { clearSyncStatus, readSyncStatus, runSyncShared } from "@/lib/sync/auto";
 import { useBooks } from "@/store/books";
 
 function lastSyncedLabel(): string {
@@ -46,6 +46,10 @@ export default function SyncSection() {
   // Quiet background-failure note: refreshed on mount, on focus (an auto
   // sync may have just run), and after each manual attempt.
   const [autoFailed, setAutoFailed] = useState(false);
+  // Rendered during SSR too, so the label must be mount-deferred: Date.now()
+  // and localStorage differ between prerender and hydration (mismatch).
+  // It (re)computes in update() below — on mount, on focus, after sync.
+  const [syncedLabel, setSyncedLabel] = useState<string | null>(null);
   useEffect(() => {
     const update = () => {
       try {
@@ -57,6 +61,7 @@ export default function SyncSection() {
       } catch {
         setAutoFailed(false);
       }
+      setSyncedLabel(lastSyncedLabel());
     };
     update();
     window.addEventListener("focus", update);
@@ -72,6 +77,7 @@ export default function SyncSection() {
       const out = await runSyncShared();
       await refresh();
       setAutoFailed(false);
+      setSyncedLabel(lastSyncedLabel());
       const parts: string[] = [];
       if (out.pushedBooks + out.pushedSessions > 0) {
         parts.push(
@@ -96,6 +102,12 @@ export default function SyncSection() {
     setSigningOut(true);
     try {
       await signOut();
+      clearMarks();
+      clearSyncStatus();
+      setAutoFailed(false);
+      setSyncedLabel("Never synced");
+      setFlash(null);
+      setError(null);
     } finally {
       setSigningOut(false);
     }
@@ -150,8 +162,10 @@ export default function SyncSection() {
             {session.user.name || session.user.email}
           </p>
           <p className="mt-0.5 text-[12.5px] tabular-nums text-ink-400">
-            Last synced: {lastSyncedLabel()}
-            {!error && autoFailed ? " · couldn't reach the server — will retry" : null}
+            Last synced: {syncedLabel ?? "…"}
+            {syncedLabel && !error && autoFailed
+              ? " · couldn't reach the server — will retry"
+              : null}
           </p>
         </div>
         <button

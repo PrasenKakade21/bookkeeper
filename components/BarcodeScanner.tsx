@@ -132,8 +132,8 @@ export default function BarcodeScanner({
   }, []);
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-center bg-ink-900/90" role="dialog" aria-modal="true" aria-label="Scan book barcode">
-      <div className="relative flex w-full max-w-[430px] flex-col px-5 pb-8 pt-6">
+    <div className="fixed inset-0 z-40 flex items-start justify-center bg-ink-900/90 sm:items-center" role="dialog" aria-modal="true" aria-label="Scan book barcode">
+      <div className="relative flex w-full max-w-lg flex-col px-5 pb-8 pt-6">
         <div className="flex items-center gap-3">
           <h2 className="font-serif-display flex-1 text-center text-[19px] font-semibold text-cream-50">
             Scan Barcode

@@ -1,4 +1,5 @@
 import BackButton from "@/components/BackButton";
+import BottomNav from "@/components/BottomNav";
 
 const NOTES = [
   {
@@ -29,9 +30,8 @@ const NOTES = [
 
 export default function VersionPage() {
   return (
-    <div className="flex min-h-dvh justify-center bg-cream-100">
-      <div className="relative min-h-dvh w-full max-w-[430px] bg-cream-50 pb-10 sm:border-x sm:border-line">
-        <main className="px-5 pt-6">
+    <div className="min-h-dvh bg-cream-50 md:pl-60 lg:pl-64">
+      <main className="mx-auto w-full max-w-3xl px-5 pb-16 pt-6 sm:px-8 md:pt-10">
           <div className="flex items-center gap-3">
             <BackButton fallbackHref="/about" />
             <h1 className="font-serif-display flex-1 text-center text-[20px] font-semibold text-ink-900">
@@ -54,31 +54,33 @@ export default function VersionPage() {
             </p>
           </section>
 
-          <section aria-label="Release notes" className="mt-3 flex flex-col gap-3">
+          <section aria-label="Release notes" className="mt-4 flex flex-col gap-3">
             <h2 className="font-serif-display mt-2 px-1 text-[16px] font-semibold text-ink-900">
               What&apos;s new in 0.6.0
             </h2>
-            {NOTES.map((n, i) => (
-              <article
-                key={n.title}
-                aria-label={n.title}
-                className="rounded-3xl border border-line bg-card px-4 py-4"
-                style={{ boxShadow: "0 12px 32px -24px rgba(43,42,38,0.3)" }}
-              >
-                <h3 className="text-[14px] font-semibold text-ink-900">
-                  <span className="mr-2 tabular-nums text-ink-400">{i + 1}.</span>
-                  {n.title}
-                </h3>
-                <p className="mt-1.5 text-[13px] leading-relaxed text-ink-600">{n.body}</p>
-              </article>
-            ))}
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {NOTES.map((n, i) => (
+                <article
+                  key={n.title}
+                  aria-label={n.title}
+                  className="rounded-3xl border border-line bg-card px-4 py-4 sm:px-5 sm:py-5"
+                  style={{ boxShadow: "0 12px 32px -24px rgba(43,42,38,0.3)" }}
+                >
+                  <h3 className="text-[14px] font-semibold text-ink-900">
+                    <span className="mr-2 tabular-nums text-ink-400">{i + 1}.</span>
+                    {n.title}
+                  </h3>
+                  <p className="mt-1.5 text-[13px] leading-relaxed text-ink-600">{n.body}</p>
+                </article>
+              ))}
+            </div>
           </section>
 
-          <p className="font-serif-display mt-5 text-center text-[13px] italic text-ink-400">
+          <p className="font-serif-display mt-6 text-center text-[13px] italic text-ink-400">
             More books. A calmer mind.
           </p>
-        </main>
-      </div>
+      </main>
+      <BottomNav desktopOnly />
     </div>
   );
 }

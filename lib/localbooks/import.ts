@@ -71,46 +71,6 @@ function sniffKind(bytes: Uint8Array<ArrayBufferLike>, filename: string): LocalB
   return null;
 }
 
-interface EpubMetadata {
-  title?: string;
-  creator?: string;
-}
-
-async function extractEpubMeta(
-  id: string,
-  bytes: Uint8Array<ArrayBuffer>,
-): Promise<{ title: string | null; author: string | null; hasCover: boolean }> {
-  const { default: ePub } = await import("epubjs");
-  const book = ePub(bytes.buffer as ArrayBuffer);
-  try {
-    const metadata = (await book.loaded.metadata) as EpubMetadata;
-    let hasCover = false;
-    try {
-      const coverUrl = await book.coverUrl();
-      if (coverUrl) {
-        const res = await fetch(coverUrl);
-        const blob = await res.blob();
-        if (blob.size > 0) {
-          await writeLocalBookCover(id, new Uint8Array(await blob.arrayBuffer()));
-          hasCover = true;
-        }
-      }
-    } catch {
-      // Cover is optional — metadata still stands.
-    } finally {
-      // epubjs coverUrl() hands back a blob URL it owns; release our ref.
-      // (Book keeps no reference after blob read above.)
-    }
-    return {
-      title: metadata.title?.trim() || null,
-      author: metadata.creator?.trim() || null,
-      hasCover,
-    };
-  } finally {
-    book.destroy();
-  }
-}
-
 interface FoliateLikeMetadata {
   title?: unknown;
   creator?: unknown;
@@ -118,29 +78,49 @@ interface FoliateLikeMetadata {
 }
 
 function textField(value: unknown): string | null {
-  return typeof value === "string" && value.trim() ? value.trim() : null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed || null;
+  }
+  if (Array.isArray(value)) {
+    const parts = value.map(textField).filter((v): v is string => Boolean(v));
+    return parts.length > 0 ? parts.join(", ") : null;
+  }
+  if (value && typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    if ("name" in obj) return textField(obj.name);
+    for (const v of Object.values(obj)) {
+      const found = textField(v);
+      if (found) return found;
+    }
+  }
+  return null;
 }
 
 /**
- * Metadata (+cover) for Kindle (mobi/azw/azw3) and FB2 via foliate-js.
- * Throws a guidance error when the file can't be parsed — most commonly
- * Kindle DRM or the newer KFX format, neither of which can be read here.
+ * Metadata (+cover) for EPUB, Kindle (mobi/azw/azw3), and FB2 via foliate-js.
+ * Passes a File (with filename + MIME) so foliate-js ZIP sniffers (`isCBZ`/`isFBZ`)
+ * have a defined `name` when opening EPUB containers.
  */
 async function extractFoliateMeta(
   id: string,
   bytes: Uint8Array<ArrayBuffer>,
   filename: string,
   mime: string,
+  kind: "epub" | "mobi" | "fb2",
 ): Promise<{ title: string | null; author: string | null; hasCover: boolean }> {
   const { makeBook } = await import("foliate-js/view.js");
-  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: mime });
+  const file = new File([bytes.buffer as ArrayBuffer], filename, { type: mime });
   let book: { metadata: FoliateLikeMetadata; getCover(): Promise<Blob | null>; close?(): void | Promise<void> };
   try {
-    book = await makeBook(blob);
-  } catch {
-    throw new Error(
-      `"${filename}" couldn't be opened — it may be protected with Kindle DRM or in the newer KFX format, which can't be read here. Convert it to EPUB (e.g. with Calibre) and import that instead.`,
-    );
+    book = await makeBook(file);
+  } catch (err) {
+    if (kind === "mobi" || kind === "fb2") {
+      throw new Error(
+        `"${filename}" couldn't be opened — it may be protected with Kindle DRM or in the newer KFX format, which can't be read here. Convert it to EPUB (e.g. with Calibre) and import that instead.`,
+      );
+    }
+    throw err;
   }
   try {
     const metadata = book.metadata ?? {};
@@ -156,7 +136,7 @@ async function extractFoliateMeta(
     }
     return {
       title: textField(metadata.title),
-      author: textField(metadata.creator) ?? textField(metadata.author),
+      author: textField(metadata.author) ?? textField(metadata.creator),
       hasCover,
     };
   } finally {
@@ -247,6 +227,7 @@ export async function importLocalFile(
       bytes,
       file.name,
       kind === "mobi" ? "application/x-mobipocket-ebook" : "application/x-fictionbook+xml",
+      kind,
     );
     meta = {
       ...meta,
@@ -261,7 +242,13 @@ export async function importLocalFile(
   try {
     onStage?.("Reading book details…");
     if (kind === "epub") {
-      const extracted = await extractEpubMeta(id, bytes);
+      const extracted = await extractFoliateMeta(
+        id,
+        bytes,
+        file.name.toLowerCase().endsWith(".epub") ? file.name : `${file.name}.epub`,
+        "application/epub+zip",
+        "epub",
+      );
       meta = {
         ...meta,
         title: extracted.title ?? fallbackTitle,

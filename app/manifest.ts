@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: "Bookkeeper",
     description:
       "Track what you read, reading, and want to read. A calmer mind, one book at a time.",
-    start_url: "/",
+    start_url: "/home",
     scope: "/",
     display: "standalone",
     orientation: "portrait",

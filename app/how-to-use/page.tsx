@@ -18,6 +18,7 @@ import {
   Users,
 } from "lucide-react";
 import BackButton from "@/components/BackButton";
+import BottomNav from "@/components/BottomNav";
 import { OwnershipPill, StatusPill } from "@/components/BookListRow";
 
 type TabId = "add" | "shelve" | "sessions" | "lending" | "sync";
@@ -434,9 +435,8 @@ export default function HowToUsePage() {
   const [tab, setTab] = useState<TabId>("sessions");
 
   return (
-    <div className="flex min-h-dvh justify-center bg-cream-100 dark:bg-cream-100">
-      <div className="relative min-h-dvh w-full max-w-[430px] bg-cream-50 pb-10 sm:border-x sm:border-line">
-        <main className="px-5 pt-6">
+    <div className="min-h-dvh bg-cream-50 md:pl-60 lg:pl-64">
+      <main className="mx-auto w-full max-w-3xl px-5 pb-16 pt-6 sm:px-8 md:pt-10">
           <div className="flex items-center gap-3">
             <BackButton fallbackHref="/profile" />
             <h1 className="font-serif-display flex-1 text-center text-[20px] font-semibold text-ink-900">
@@ -451,7 +451,7 @@ export default function HowToUsePage() {
           {/* Feature tabs */}
           <nav
             aria-label="How-to topics"
-            className="scrollbar-none -mx-5 mt-4 flex gap-2 overflow-x-auto px-5 pb-1"
+            className="scrollbar-none -mx-5 mt-5 flex gap-2 overflow-x-auto px-5 pb-1 sm:mx-0 sm:flex-wrap sm:justify-center sm:px-0"
           >
             {TABS.map((t) => {
               const active = tab === t.id;
@@ -487,7 +487,7 @@ export default function HowToUsePage() {
           <section
             key={tab}
             aria-label={TABS.find((t) => t.id === tab)?.label}
-            className="mt-4 rounded-3xl border border-line bg-card px-4 py-5"
+            className="mt-4 rounded-3xl border border-line bg-card px-4 py-5 sm:px-6 sm:py-6"
             style={cardShadow}
           >
             {tab === "add" ? <AddPanel /> : null}
@@ -497,11 +497,11 @@ export default function HowToUsePage() {
             {tab === "sync" ? <SyncPanel /> : null}
           </section>
 
-          <p className="font-serif-display mt-5 text-center text-[13px] italic text-ink-400">
+          <p className="font-serif-display mt-6 text-center text-[13px] italic text-ink-400">
             A calmer mind, one book at a time.
           </p>
-        </main>
-      </div>
+      </main>
+      <BottomNav desktopOnly />
     </div>
   );
 }

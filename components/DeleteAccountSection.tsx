@@ -52,7 +52,7 @@ export default function DeleteAccountSection() {
       // The next account on this device must sync from scratch.
       clearMarks();
       clearSyncStatus();
-      router.push("/");
+      router.push("/home");
     } catch (e) {
       setError(friendlyError(e instanceof Error ? e.message : ""));
       setBusy(false);

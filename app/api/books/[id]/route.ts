@@ -4,38 +4,45 @@
  * user_id, so one user can never remove another user's rows.
  */
 
-import { headers } from "next/headers";
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
-import { auth } from "@/lib/auth";
-import { db } from "@/lib/db/server";
-import { serverBooks, serverSessions } from "@/lib/db/ledger-schema";
+import { applyRefreshedCookies, getServerSession } from "@/lib/auth";
+import { litebase } from "@/lib/litebase";
 
 export async function DELETE(
   _req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await getServerSession();
   if (!session) {
     return NextResponse.json({ error: "Sign in to delete books." }, { status: 401 });
   }
   const { id } = await params;
   if (!id) {
-    return NextResponse.json({ error: "Missing book id." }, { status: 400 });
+    const res = NextResponse.json({ error: "Missing book id." }, { status: 400 });
+    applyRefreshedCookies(res, session);
+    return res;
   }
   const userId = session.user.id;
 
-  // Sessions first (they reference the book), then the book itself.
-  await db
-    .delete(serverSessions)
-    .where(and(eq(serverSessions.userId, userId), eq(serverSessions.bookId, id)));
-  const deleted = await db
-    .delete(serverBooks)
-    .where(and(eq(serverBooks.userId, userId), eq(serverBooks.id, id)))
-    .returning({ id: serverBooks.id });
+  // Sessions first (they reference the book), then the book itself, atomically.
+  const batchRes = await litebase.batch([
+    {
+      sql: "DELETE FROM reading_sessions WHERE user_id = $1 AND book_id = $2",
+      params: [userId, id],
+    },
+    {
+      sql: "DELETE FROM books WHERE user_id = $1 AND id = $2 RETURNING id",
+      params: [userId, id],
+    },
+  ]);
 
-  if (deleted.length === 0) {
-    return NextResponse.json({ error: "Book not found." }, { status: 404 });
+  const deletedRows = batchRes.results[1]?.rows ?? [];
+  if (deletedRows.length === 0) {
+    const res = NextResponse.json({ error: "Book not found." }, { status: 404 });
+    applyRefreshedCookies(res, session);
+    return res;
   }
-  return NextResponse.json({ ok: true });
+  const res = NextResponse.json({ ok: true });
+  applyRefreshedCookies(res, session);
+  return res;
 }

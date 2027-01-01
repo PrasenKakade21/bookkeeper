@@ -1,5 +1,41 @@
 # Changes
 
+## Quick search, persistent desktop sidebar & EPUB consolidation
+- Added a `⌘K` / `/` quick search palette to jump to any book on your shelf or any page in the app.
+- Kept the desktop sidebar visible across book detail, add, settings, backups, import, and info pages.
+- Consolidated EPUB reading onto `foliate-js` (removing `epubjs`) and added baseline HTTP security headers.
+
+## Responsive desktop & tablet layout
+- Redesigned the app for desktop and tablet with a left sidebar navigation, responsive multi-column grids, and full-width overlays while preserving the mobile experience.
+
+## Landing page & /home dashboard
+- Added a full-width editorial landing page at `/` and moved the app dashboard to `/home`.
+
+## Litebase cloud backend
+- Moved cloud sync and authentication from Turso + Better Auth to Litebase (PostgreSQL + Litebase Auth).
+
+## Sync reliability & Backups fixes
+- Preserved reading sessions and live timers when updating existing books during cloud sync or backup restore.
+- Libraries with more than 500 books or sessions now sync completely in batches without losing changes to clock drift.
+- Signing out now clears local sync history so another account on the same device starts clean.
+- Fixed the "Last saved to cloud" note on Backups rendering during load and triggering a hydration warning.
+
+## Cover images + profile sync note
+- Fixed cover images served through the on-device proxy failing to load (missing image config for proxied URLs).
+- The "Last synced" note on Profile now renders after load instead of during it, removing a hydration warning.
+- Added the missing offline fallback page, so failed navigations show a "You're offline" page with a retry instead of a service-worker error.
+- The theme boot script's pre-paint attributes no longer trip a hydration warning on the page root.
+
+## Restore from backup
+- The Backups page can now restore a Full backup file, merging it into your library without overwriting anything newer; the full export also switched to a restorable format with a live timer included.
+
+## Second tab stays connected
+- Opening Bookkeeper in a second tab no longer loses edits — the new tab shares the first tab's library live (with a small "Connected via open tab" note) and takes over automatically if the first tab closes.
+- Fixed the second tab hanging on the loading screen when its database lock request stalled — startup now times out into the shared-tab path.
+
+## On-device save errors
+- Failed on-device saves now show a dismissible alert with a reload action instead of failing silently; the optimistic state still stands until reload.
+
 ## Automatic sync
 - Sync now runs on its own when the app opens, when you return to the tab, and when the network reconnects; failures stay quiet with a 'will retry' note and the manual Sync button remains.
 - Live reading timers still stay on the device — only finished books and sessions sync.
@@ -27,6 +63,7 @@
 - Books can now be edited from the detail page (pencil button): title, author, pages, publish year, genre, and cover, with progress kept inside the book when the page count shrinks.
 
 ## Library import (Goodreads / StoryGraph)
+- Bulk imports now write to the on-device database in batched transactions, so large CSV imports finish much faster with the same progress bar.
 - Books showing their typographic cover now offer a "Fetch cover from Open Library" button on the detail page, with retry when no cover is found yet.
 - Cover downloads now wait longer (30s upstream timeout) and retry once after a breather instead of giving up for the session; genuinely missing covers fail fast without a retry, and search-result covers use the same on-device cache so picked books arrive with their cover already stored.
 - Imports now fetch book covers from Open Library (instant for books with an ISBN, title/author search otherwise, with an opt-out checkbox); dead cover URLs are remembered per session so they don't refetch on every library visit.

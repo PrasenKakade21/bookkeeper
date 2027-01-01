@@ -199,11 +199,11 @@ export default function StatsPage() {
   ];
 
   return (
-    <div className="flex min-h-dvh justify-center bg-cream-100">
-      <div className="relative min-h-dvh w-full max-w-[430px] bg-cream-50 pb-32 sm:border-x sm:border-line">
-        <main className="px-5 pt-6">
+    <div className="min-h-dvh bg-cream-50 md:pl-60 lg:pl-64">
+      <div className="mx-auto min-h-dvh w-full max-w-5xl pb-32 md:pb-12">
+        <main className="px-5 pt-6 sm:px-8 md:pt-8">
           <header className="flex items-start justify-between gap-3">
-            <h1 className="font-serif-display text-[26px] font-semibold leading-tight text-ink-900">
+            <h1 className="font-serif-display text-[26px] font-semibold leading-tight text-ink-900 sm:text-[28px]">
               Reading Stats
             </h1>
             <span className="relative mt-1 shrink-0">
@@ -227,7 +227,7 @@ export default function StatsPage() {
           </header>
 
           {rangeKey === "custom" ? (
-            <div className="mt-3 flex gap-2">
+            <div className="mt-3 flex max-w-sm gap-2">
               <span className="relative flex-1">
                 <select
                   aria-label="Custom month"
@@ -277,10 +277,10 @@ export default function StatsPage() {
           />
 
           {rangeKey === "year" ? (
-            <>
+            <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-4">
               <section
                 aria-label="Books finished per month"
-                className="mt-3 rounded-3xl border border-line bg-card px-4 pb-3 pt-4"
+                className="min-w-0 rounded-3xl border border-line bg-card px-4 pb-3 pt-4"
                 style={{ boxShadow: "0 12px 32px -24px rgba(43,42,38,0.3)" }}
               >
                 <div className="flex items-baseline justify-between gap-2">
@@ -315,7 +315,7 @@ export default function StatsPage() {
 
               <section
                 aria-label={`Pages per week, ${range.label}`}
-                className="mt-3 rounded-3xl border border-line bg-card px-4 py-4"
+                className="min-w-0 rounded-3xl border border-line bg-card px-4 py-4"
                 style={{ boxShadow: "0 12px 32px -24px rgba(43,42,38,0.3)" }}
               >
                 <div className="flex items-baseline justify-between gap-2">
@@ -345,7 +345,7 @@ export default function StatsPage() {
                   </p>
                 )}
               </section>
-            </>
+            </div>
           ) : (
             <section
               aria-label={`Pages per day, ${range.label}`}
@@ -410,8 +410,10 @@ export default function StatsPage() {
             </section>
           )}
 
-          <TileGroup title="Volume" tiles={volumeTiles} />
-          <TileGroup title="Consistency" tiles={consistencyTiles} />
+          <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-4 [&>*]:mt-0 [&>*]:min-w-0">
+            <TileGroup title="Volume" tiles={volumeTiles} />
+            <TileGroup title="Consistency" tiles={consistencyTiles} />
+          </div>
 
           {sessions.length > 0 ? (
             <RecordsStrip
@@ -424,26 +426,30 @@ export default function StatsPage() {
           ) : null}
 
           {showHeatmap ? (
-            <ConsistencyHeatmap
-              days={heatmap.days}
-              padStart={heatmap.padStart}
-              selectedKey={selection?.key ?? null}
-              onSelect={(key) =>
-                toggleSelection({
-                  key,
-                  start: key,
-                  end: key + DAY_MS,
-                  label: new Date(key).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
-                })
-              }
-            />
-          ) : null}
+            <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-4 [&>*]:mt-0 [&>*]:min-w-0">
+              <ConsistencyHeatmap
+                days={heatmap.days}
+                padStart={heatmap.padStart}
+                selectedKey={selection?.key ?? null}
+                onSelect={(key) =>
+                  toggleSelection({
+                    key,
+                    start: key,
+                    end: key + DAY_MS,
+                    label: new Date(key).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+                  })
+                }
+              />
+              <RhythmBars weekdays={weekdays} rangeLabel={range.label} />
+            </div>
+          ) : (
+            <RhythmBars weekdays={weekdays} rangeLabel={range.label} />
+          )}
 
-          <RhythmBars weekdays={weekdays} rangeLabel={range.label} />
-
-          <BookBreakdown rows={bookRows} rangeLabel={range.label} />
-
-          <GenreShares genres={genres} totalBooks={activeBookIds.size} rangeLabel={range.label} />
+          <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-4 [&>*]:mt-0 [&>*]:min-w-0">
+            <BookBreakdown rows={bookRows} rangeLabel={range.label} />
+            <GenreShares genres={genres} totalBooks={activeBookIds.size} rangeLabel={range.label} />
+          </div>
 
           {lifetime.hasHistory ? (
             <AllTimeStrip totals={lifetime} bestStreak={longestStreak} />
@@ -511,9 +517,9 @@ export default function StatsPage() {
             Slow reading is still reading.
           </p>
         </main>
-
-        <BottomNav active="stats" />
       </div>
+
+      <BottomNav active="stats" />
     </div>
   );
 }

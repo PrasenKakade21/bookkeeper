@@ -1,10 +1,11 @@
 import BackButton from "@/components/BackButton";
+import BottomNav from "@/components/BottomNav";
 
 const cardShadow = { boxShadow: "0 12px 32px -24px rgba(43,42,38,0.3)" } as const;
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section aria-label={title} className="rounded-3xl border border-line bg-card px-4 py-4" style={cardShadow}>
+    <section aria-label={title} className="rounded-3xl border border-line bg-card px-4 py-4 sm:px-6 sm:py-5" style={cardShadow}>
       <h2 className="font-serif-display text-[16px] font-semibold text-ink-900">{title}</h2>
       <div className="mt-1.5 space-y-2 text-[13.5px] leading-relaxed text-ink-600">{children}</div>
     </section>
@@ -13,9 +14,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 export default function PrivacyPage() {
   return (
-    <div className="flex min-h-dvh justify-center bg-cream-100">
-      <div className="relative min-h-dvh w-full max-w-[430px] bg-cream-50 pb-10 sm:border-x sm:border-line">
-        <main className="px-5 pt-6">
+    <div className="min-h-dvh bg-cream-50 md:pl-60 lg:pl-64">
+      <main className="mx-auto w-full max-w-3xl px-5 pb-16 pt-6 sm:px-8 md:pt-10">
           <div className="flex items-center gap-3">
             <BackButton fallbackHref="/about" />
             <h1 className="font-serif-display flex-1 text-center text-[20px] font-semibold text-ink-900">
@@ -66,7 +66,7 @@ export default function PrivacyPage() {
               <p>
                 Everything is saved in a database on your own device first, so the app works fully
                 offline. If you sign in, your books and sessions are also synced to a private
-                cloud database (hosted on Turso), namespaced to your account — no other user can
+                cloud database (hosted on Litebase), namespaced to your account — no other user can
                 see it. Signing out stops syncing; what is already on the device stays on the
                 device.
               </p>
@@ -156,11 +156,11 @@ export default function PrivacyPage() {
             </Section>
           </div>
 
-          <p className="font-serif-display mt-5 text-center text-[13px] italic text-ink-400">
+          <p className="font-serif-display mt-6 text-center text-[13px] italic text-ink-400">
             Your shelf is yours.
           </p>
-        </main>
-      </div>
+      </main>
+      <BottomNav desktopOnly />
     </div>
   );
 }

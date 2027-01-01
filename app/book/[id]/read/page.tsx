@@ -12,7 +12,6 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { BookOpenText } from "lucide-react";
 import EndSessionDialog from "@/components/EndSessionDialog";
-import EpubReader from "@/components/localbooks/EpubReader";
 import FoliateReader from "@/components/localbooks/FoliateReader";
 import PdfReader from "@/components/localbooks/PdfReader";
 import TxtReader from "@/components/localbooks/TxtReader";
@@ -135,13 +134,6 @@ function EbookReadView({ book }: { book: Book }) {
   const mine = ready && activeSession?.bookId === book.id ? activeSession : null;
   const blocked = activeSession && activeSession.bookId !== book.id ? activeSession : null;
 
-  const handleEpubPosition = useCallback(
-    (cfi: string) => {
-      if (fileId) saveLocalBookPosition(fileId, cfi);
-    },
-    [fileId],
-  );
-
   const handlePdfPosition = useCallback(
     (page: number) => {
       if (fileId) saveLocalBookPosition(fileId, String(page));
@@ -150,7 +142,7 @@ function EbookReadView({ book }: { book: Book }) {
     [fileId],
   );
 
-  // Foliate (mobi/fb2) and TXT positions are 0-1 fraction strings.
+  // Foliate (epub/mobi/fb2) and TXT positions are 0-1 fraction strings.
   const handleFractionPosition = useCallback(
     (fraction: string) => {
       if (fileId) saveLocalBookPosition(fileId, fraction);
@@ -354,20 +346,11 @@ function EbookReadView({ book }: { book: Book }) {
         <p className="p-10 text-center text-sm text-ink-600">
           {!mine ? "Starting session…" : "Loading book…"}
         </p>
-      ) : meta.kind === "epub" ? (
-        <EpubReader
-          src={src}
-          title={book.title}
-          initialCfi={meta.position}
-          dark={dark}
-          onPosition={handleEpubPosition}
-          onProgress={handleProgress}
-          onBack={goBack}
-        />
-      ) : meta.kind === "mobi" || meta.kind === "fb2" ? (
+      ) : meta.kind === "epub" || meta.kind === "mobi" || meta.kind === "fb2" ? (
         <FoliateReader
           src={src}
           title={book.title}
+          fileName={meta.filename}
           initialFraction={meta.position}
           dark={dark}
           onPosition={handleFractionPosition}

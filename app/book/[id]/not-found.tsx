@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { BookOpenText } from "lucide-react";
+import BottomNav from "@/components/BottomNav";
 
 export default function BookNotFound() {
   return (
-    <div className="flex min-h-dvh justify-center bg-cream-100">
-      <div className="flex w-full max-w-[430px] flex-col items-center justify-center gap-3 bg-cream-50 px-8 text-center sm:border-x sm:border-line">
+    <div className="flex min-h-dvh items-center justify-center bg-cream-50 px-5 sm:px-8 md:pl-60 lg:pl-64">
+      <div className="flex w-full max-w-md flex-col items-center justify-center gap-3 text-center">
         <span className="flex h-12 w-12 items-center justify-center rounded-full bg-cream-100 text-ink-400">
           <BookOpenText className="h-5 w-5" strokeWidth={1.7} />
         </span>
@@ -21,6 +22,8 @@ export default function BookNotFound() {
           Back to My Library
         </Link>
       </div>
+
+      <BottomNav active="library" desktopOnly />
     </div>
   );
 }

@@ -8,8 +8,9 @@
  * Created from the main thread with:
  *   new Worker("/sqlite/db-worker.js", { type: "module" })
  *
- * Protocol (main -> worker):  { id: number, type: "init" | "exec" | "close",
- *                               sql?: string, bind?: unknown[] | object }
+ * Protocol (main -> worker):  { id: number, type: "init" | "exec" | "batch" | "close",
+ *                               sql?: string, bind?: unknown[] | object,
+ *                               statements?: { sql: string, bind?: unknown[] | object }[] }
  * Protocol (worker -> main):  { id: number, ok: true, ... } or
  *                              { id: number, ok: false, error: string }
  *
@@ -116,7 +117,23 @@ ALTER TABLE books ADD COLUMN kind TEXT NOT NULL DEFAULT 'physical';
 ALTER TABLE books ADD COLUMN local_file_id TEXT;
 `;
 
-const MIGRATIONS = [MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5];
+/**
+ * v6: cover bytes move out of SQLite into OPFS files (`covers/<sha256>.bin`,
+ * see lib/covers/files.ts). The index keeps only file name, mime, size and
+ * an LRU stamp — the old `covers` table stays for lazy migration (read once
+ * from `data`, write to OPFS, delete the row).
+ */
+const MIGRATION_V6 = `
+CREATE TABLE IF NOT EXISTS cover_files (
+  url_key TEXT PRIMARY KEY,
+  opfs_name TEXT NOT NULL,
+  mime TEXT NOT NULL DEFAULT '',
+  bytes INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+`;
+
+const MIGRATIONS = [MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6];
 
 let db = null;
 let readyPromise = null;
@@ -193,6 +210,24 @@ self.onmessage = async (ev) => {
         resultRows,
       });
       self.postMessage({ id: msg.id, ok: true, rows: resultRows });
+    } else if (msg.type === "batch") {
+      await ensureReady();
+      const statements = Array.isArray(msg.statements) ? msg.statements : [];
+      db.exec("BEGIN;");
+      try {
+        for (const stmt of statements) {
+          db.exec({ sql: stmt.sql, bind: stmt.bind ?? [] });
+        }
+        db.exec("COMMIT;");
+      } catch (e) {
+        try {
+          db.exec("ROLLBACK;");
+        } catch {
+          /* already rolled back / no transaction */
+        }
+        throw e;
+      }
+      self.postMessage({ id: msg.id, ok: true });
     } else if (msg.type === "close") {
       readyPromise = null;
       if (db) {

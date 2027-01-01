@@ -4,18 +4,70 @@
  * A row wins only when its updatedAt is strictly newer than the stored one.
  */
 
-import { headers } from "next/headers";
 import { NextResponse } from "next/server";
-import { and, eq, inArray } from "drizzle-orm";
-import { auth } from "@/lib/auth";
-import { db } from "@/lib/db/server";
-import { serverBooks, serverSessions } from "@/lib/db/ledger-schema";
+import type { BatchStatement } from "litebase-js";
+import { applyRefreshedCookies, getServerSession } from "@/lib/auth";
+import { litebase } from "@/lib/litebase";
 import {
   SYNC_PAGE_LIMIT,
   type PushBody,
   type SyncBook,
   type SyncSession,
 } from "@/lib/sync/protocol";
+
+const LITEBASE_BATCH_LIMIT = 100;
+
+const BOOK_UPSERT_SQL = `INSERT INTO books (
+  id, user_id, title, author, status, ownership,
+  loan_name, loan_date, loan_return_by, kind, local_file_id,
+  genre, total_pages, current_page, added_at, added_order,
+  finished_month, cover_url, publish_year, details, cover,
+  updated_at, deleted_at
+) VALUES (
+  $1, $2, $3, $4, $5, $6,
+  $7, $8, $9, $10, $11,
+  $12, $13, $14, $15, $16,
+  $17, $18, $19, $20, $21,
+  $22, $23
+)
+ON CONFLICT (id) DO UPDATE SET
+  title = EXCLUDED.title,
+  author = EXCLUDED.author,
+  status = EXCLUDED.status,
+  ownership = EXCLUDED.ownership,
+  loan_name = EXCLUDED.loan_name,
+  loan_date = EXCLUDED.loan_date,
+  loan_return_by = EXCLUDED.loan_return_by,
+  kind = EXCLUDED.kind,
+  local_file_id = EXCLUDED.local_file_id,
+  genre = EXCLUDED.genre,
+  total_pages = EXCLUDED.total_pages,
+  current_page = EXCLUDED.current_page,
+  added_at = EXCLUDED.added_at,
+  added_order = EXCLUDED.added_order,
+  finished_month = EXCLUDED.finished_month,
+  cover_url = EXCLUDED.cover_url,
+  publish_year = EXCLUDED.publish_year,
+  details = EXCLUDED.details,
+  cover = EXCLUDED.cover,
+  updated_at = EXCLUDED.updated_at,
+  deleted_at = EXCLUDED.deleted_at
+WHERE books.user_id = $2`;
+
+const SESSION_UPSERT_SQL = `INSERT INTO reading_sessions (
+  id, user_id, book_id, from_page, to_page,
+  pages, minutes, created_at, updated_at, deleted_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+ON CONFLICT (id) DO UPDATE SET
+  book_id = EXCLUDED.book_id,
+  from_page = EXCLUDED.from_page,
+  to_page = EXCLUDED.to_page,
+  pages = EXCLUDED.pages,
+  minutes = EXCLUDED.minutes,
+  created_at = EXCLUDED.created_at,
+  updated_at = EXCLUDED.updated_at,
+  deleted_at = EXCLUDED.deleted_at
+WHERE reading_sessions.user_id = $2`;
 
 function isBook(b: unknown): b is SyncBook {
   if (typeof b !== "object" || b === null) return false;
@@ -57,8 +109,14 @@ function optStr(v: unknown): string | null {
   return typeof v === "string" ? v : null;
 }
 
+async function runBatches(statements: BatchStatement[]): Promise<void> {
+  for (let i = 0; i < statements.length; i += LITEBASE_BATCH_LIMIT) {
+    await litebase.batch(statements.slice(i, i + LITEBASE_BATCH_LIMIT));
+  }
+}
+
 export async function POST(req: Request) {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await getServerSession();
   if (!session) {
     return NextResponse.json({ error: "Sign in to sync." }, { status: 401 });
   }
@@ -68,149 +126,153 @@ export async function POST(req: Request) {
   try {
     body = (await req.json()) as PushBody;
   } catch {
-    return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
+    const res = NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
+    applyRefreshedCookies(res, session);
+    return res;
   }
   const books = Array.isArray(body.books) ? body.books.filter(isBook) : [];
   const sessions = Array.isArray(body.sessions) ? body.sessions.filter(isSession) : [];
   if (books.length > SYNC_PAGE_LIMIT || sessions.length > SYNC_PAGE_LIMIT) {
-    return NextResponse.json({ error: "Payload too large; sync in smaller steps." }, { status: 413 });
+    const res = NextResponse.json(
+      { error: "Payload too large; sync in smaller steps." },
+      { status: 413 },
+    );
+    applyRefreshedCookies(res, session);
+    return res;
   }
 
-  // Books first (sessions reference them). One SELECT per table for clocks,
-  // then blind writes for the winners — the ledger is tiny.
-  // Turso does not auto-migrate: if a column is missing there, fail with an
-  // actionable message instead of an opaque 500 (see ledger-schema.ts).
+  // Books first (sessions reference them). One SELECT per table for ownership
+  // and clocks, then batched upserts (<= 100 statements per Litebase batch).
   try {
-  if (books.length > 0) {
-    const ids = [...new Set(books.map((b) => b.id))];
-    const existing = await db
-      .select({ id: serverBooks.id, updatedAt: serverBooks.updatedAt })
-      .from(serverBooks)
-      .where(and(eq(serverBooks.userId, userId), inArray(serverBooks.id, ids)));
-    const clocks = new Map(existing.map((r) => [r.id, r.updatedAt]));
-    for (const b of books) {
-      const known = clocks.get(b.id);
-      if (known != null && b.updatedAt <= known) continue;
-      await db
-        .insert(serverBooks)
-        .values({
-          id: b.id,
-          userId,
-          title: str(b.title, ""),
-          author: str(b.author, ""),
-          status: str(b.status, "want-to-read"),
-          ownership: optStr(b.ownership),
-          loanName: optStr(b.loanName),
-          loanDate: optNum(b.loanDate),
-          loanReturnBy: optNum(b.loanReturnBy),
-          kind: b.kind === "ebook" ? "ebook" : "physical",
-          localFileId: b.kind === "ebook" ? optStr(b.localFileId) : null,
-          genre: str(b.genre, ""),
-          totalPages: num(b.totalPages, 0),
-          currentPage: num(b.currentPage, 0),
-          addedAt: str(b.addedAt, ""),
-          addedOrder: num(b.addedOrder, 0),
-          finishedMonth: optNum(b.finishedMonth),
-          coverUrl: optStr(b.coverUrl),
-          publishYear: optNum(b.publishYear),
-          details: optStr(b.detailsJson),
-          cover: str(b.coverJson, "{}"),
-          updatedAt: num(b.updatedAt, Date.now()),
-          deletedAt: optNum(b.deletedAt),
-        })
-        .onConflictDoUpdate({
-          target: serverBooks.id,
-          set: {
-            title: str(b.title, ""),
-            author: str(b.author, ""),
-            status: str(b.status, "want-to-read"),
-            ownership: optStr(b.ownership),
-            loanName: optStr(b.loanName),
-            loanDate: optNum(b.loanDate),
-            loanReturnBy: optNum(b.loanReturnBy),
-            kind: b.kind === "ebook" ? "ebook" : "physical",
-            localFileId: b.kind === "ebook" ? optStr(b.localFileId) : null,
-            genre: str(b.genre, ""),
-            totalPages: num(b.totalPages, 0),
-            currentPage: num(b.currentPage, 0),
-            addedAt: str(b.addedAt, ""),
-            addedOrder: num(b.addedOrder, 0),
-            finishedMonth: optNum(b.finishedMonth),
-            coverUrl: optStr(b.coverUrl),
-            publishYear: optNum(b.publishYear),
-            details: optStr(b.detailsJson),
-            cover: str(b.coverJson, "{}"),
-            updatedAt: num(b.updatedAt, Date.now()),
-            deletedAt: optNum(b.deletedAt),
-          },
-        });
-    }
-  }
+    if (books.length > 0) {
+      const ids = [...new Set(books.map((b) => b.id))];
+      const existingRes = await litebase.sql<{
+        id: string;
+        user_id: string;
+        updated_at: number | string;
+      }>("SELECT id, user_id, updated_at FROM books WHERE id = ANY($1)", [ids]);
+      const existingById = new Map(
+        existingRes.rows.map((r) => [
+          String(r.id),
+          { userId: String(r.user_id), updatedAt: Number(r.updated_at) },
+        ]),
+      );
 
-  if (sessions.length > 0) {
-    const ids = [...new Set(sessions.map((s) => s.id))];
-    const existing = await db
-      .select({ id: serverSessions.id, updatedAt: serverSessions.updatedAt })
-      .from(serverSessions)
-      .where(and(eq(serverSessions.userId, userId), inArray(serverSessions.id, ids)));
-    const clocks = new Map(existing.map((r) => [r.id, r.updatedAt]));
-    // One existence check for all parent books instead of one SELECT per
-    // session (books push first, so orphans are rare but still skipped —
-    // the next pull returns the tombstone-free truth anyway).
-    const parentIds = [...new Set(sessions.map((s) => s.bookId))];
-    const parents = await db
-      .select({ id: serverBooks.id })
-      .from(serverBooks)
-      .where(and(eq(serverBooks.userId, userId), inArray(serverBooks.id, parentIds)));
-    const parentSet = new Set(parents.map((r) => r.id));
-    for (const s of sessions) {
-      const known = clocks.get(s.id);
-      if (known != null && s.updatedAt <= known) continue;
-      if (!parentSet.has(s.bookId)) continue;
-      await db
-        .insert(serverSessions)
-        .values({
-          id: s.id,
-          userId,
-          bookId: s.bookId,
-          fromPage: num(s.fromPage, 0),
-          toPage: num(s.toPage, 0),
-          pages: num(s.pages, 0),
-          minutes: num(s.minutes, 0),
-          createdAt: num(s.createdAt, Date.now()),
-          updatedAt: num(s.updatedAt, Date.now()),
-          deletedAt: optNum(s.deletedAt),
-        })
-        .onConflictDoUpdate({
-          target: serverSessions.id,
-          set: {
-            bookId: s.bookId,
-            fromPage: num(s.fromPage, 0),
-            toPage: num(s.toPage, 0),
-            pages: num(s.pages, 0),
-            minutes: num(s.minutes, 0),
-            createdAt: num(s.createdAt, Date.now()),
-            updatedAt: num(s.updatedAt, Date.now()),
-            deletedAt: optNum(s.deletedAt),
-          },
+      const bookStatements: BatchStatement[] = [];
+      for (const b of books) {
+        const known = existingById.get(b.id);
+        if (known && (known.userId !== userId || b.updatedAt <= known.updatedAt)) {
+          continue;
+        }
+        const updatedAt = num(b.updatedAt, Date.now());
+        existingById.set(b.id, { userId, updatedAt });
+        const kind = b.kind === "ebook" ? "ebook" : "physical";
+        bookStatements.push({
+          sql: BOOK_UPSERT_SQL,
+          params: [
+            b.id,
+            userId,
+            str(b.title, ""),
+            str(b.author, ""),
+            str(b.status, "want-to-read"),
+            optStr(b.ownership),
+            optStr(b.loanName),
+            optNum(b.loanDate),
+            optNum(b.loanReturnBy),
+            kind,
+            kind === "ebook" ? optStr(b.localFileId) : null,
+            str(b.genre, ""),
+            num(b.totalPages, 0),
+            num(b.currentPage, 0),
+            str(b.addedAt, ""),
+            num(b.addedOrder, 0),
+            optNum(b.finishedMonth),
+            optStr(b.coverUrl),
+            optNum(b.publishYear),
+            optStr(b.detailsJson),
+            str(b.coverJson, "{}"),
+            updatedAt,
+            optNum(b.deletedAt),
+          ],
         });
+      }
+      if (bookStatements.length > 0) {
+        await runBatches(bookStatements);
+      }
     }
-  }
 
+    if (sessions.length > 0) {
+      const ids = [...new Set(sessions.map((s) => s.id))];
+      const existingRes = await litebase.sql<{
+        id: string;
+        user_id: string;
+        updated_at: number | string;
+      }>("SELECT id, user_id, updated_at FROM reading_sessions WHERE id = ANY($1)", [ids]);
+      const existingById = new Map(
+        existingRes.rows.map((r) => [
+          String(r.id),
+          { userId: String(r.user_id), updatedAt: Number(r.updated_at) },
+        ]),
+      );
+
+      // One existence check for all parent books instead of one SELECT per
+      // session (books push first, so orphans are rare but still skipped).
+      const parentIds = [...new Set(sessions.map((s) => s.bookId))];
+      const parentsRes = await litebase.sql<{ id: string }>(
+        "SELECT id FROM books WHERE user_id = $1 AND id = ANY($2)",
+        [userId, parentIds],
+      );
+      const parentSet = new Set(parentsRes.rows.map((r) => String(r.id)));
+
+      const sessionStatements: BatchStatement[] = [];
+      for (const s of sessions) {
+        const known = existingById.get(s.id);
+        if (known && (known.userId !== userId || s.updatedAt <= known.updatedAt)) {
+          continue;
+        }
+        if (!parentSet.has(s.bookId)) continue;
+        const updatedAt = num(s.updatedAt, Date.now());
+        existingById.set(s.id, { userId, updatedAt });
+        sessionStatements.push({
+          sql: SESSION_UPSERT_SQL,
+          params: [
+            s.id,
+            userId,
+            s.bookId,
+            num(s.fromPage, 0),
+            num(s.toPage, 0),
+            num(s.pages, 0),
+            num(s.minutes, 0),
+            num(s.createdAt, Date.now()),
+            updatedAt,
+            optNum(s.deletedAt),
+          ],
+        });
+      }
+      if (sessionStatements.length > 0) {
+        await runBatches(sessionStatements);
+      }
+    }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    if (/no such column|has no column/i.test(msg)) {
-      return NextResponse.json(
+    const code =
+      typeof e === "object" && e !== null && "code" in e ? String((e as { code?: unknown }).code) : "";
+    if (/42P01|42703|does not exist/i.test(`${code} ${msg}`)) {
+      const res = NextResponse.json(
         {
           error:
-            "Server database is missing a column — run the pending ALTER TABLE migrations on Turso, then retry. Details: " +
+            "Server database is missing a table or column — run litebase/migrations/0001_ledger.sql on Litebase, then retry. Details: " +
             msg,
         },
         { status: 500 },
       );
+      applyRefreshedCookies(res, session);
+      return res;
     }
     throw e;
   }
 
-  return NextResponse.json({ ok: true, serverTime: Date.now() });
+  const res = NextResponse.json({ ok: true, serverTime: Date.now() });
+  applyRefreshedCookies(res, session);
+  return res;
 }

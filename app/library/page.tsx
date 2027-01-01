@@ -139,12 +139,12 @@ function LibraryContent() {
   }, [books, reading, ownership, query, sort]);
 
   return (
-    <div className="flex min-h-dvh justify-center bg-cream-100">
-      <div className="relative min-h-dvh w-full max-w-[430px] bg-cream-50 pb-32 sm:border-x sm:border-line">
-        <main className="px-5 pt-6">
-          <header className="flex items-start justify-between gap-3">
+    <div className="min-h-dvh bg-cream-50 md:pl-60 lg:pl-64">
+      <div className="mx-auto min-h-dvh w-full max-w-6xl pb-32 md:pb-12">
+        <main className="px-5 pt-6 sm:px-8 md:pt-8">
+          <header className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h1 className="font-serif-display text-[26px] font-semibold leading-tight text-ink-900">
+              <h1 className="font-serif-display text-[26px] font-semibold leading-tight text-ink-900 sm:text-[28px]">
                 My Library
               </h1>
               <p className="mt-0.5 text-[13px] tabular-nums text-ink-600">
@@ -152,7 +152,8 @@ function LibraryContent() {
                 {filtered ? " · filtered" : " · in total"}
               </p>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            {/* Mobile compact actions */}
+            <div className="flex shrink-0 items-center gap-2 md:hidden">
               <Link
                 href="/add"
                 aria-label="Add a book"
@@ -177,10 +178,40 @@ function LibraryContent() {
                 <Search className="h-[18px] w-[18px]" strokeWidth={1.9} />
               </button>
             </div>
+            {/* Desktop inline search + add button */}
+            <div className="hidden items-center gap-2.5 md:flex">
+              <div className="flex w-64 items-center gap-2 rounded-full border border-line bg-card px-4 py-2 lg:w-80">
+                <Search className="h-4 w-4 shrink-0 text-ink-400" strokeWidth={2} />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search by title or author…"
+                  aria-label="Search by title or author"
+                  className="w-full bg-transparent text-[13.5px] text-ink-900 outline-none placeholder:text-ink-400"
+                />
+                {query ? (
+                  <button
+                    aria-label="Clear search"
+                    onClick={() => setQuery("")}
+                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-400 hover:bg-cream-100 hover:text-ink-600"
+                  >
+                    <X className="h-3.5 w-3.5" strokeWidth={2} />
+                  </button>
+                ) : null}
+              </div>
+              <Link
+                href="/add"
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-forest-600 px-4 text-[13.5px] font-medium text-cream-50 transition-colors hover:bg-forest-700 active:bg-forest-800"
+                style={{ boxShadow: "0 8px 20px -10px rgba(55,78,59,0.6)" }}
+              >
+                <Plus className="h-4 w-4" strokeWidth={2.2} />
+                Add book
+              </Link>
+            </div>
           </header>
 
           {searchOpen ? (
-            <div className="mt-4 flex items-center gap-2 rounded-full border border-line bg-card px-4 py-2.5">
+            <div className="mt-4 flex items-center gap-2 rounded-full border border-line bg-card px-4 py-2.5 md:hidden">
               <Search className="h-4 w-4 shrink-0 text-ink-400" strokeWidth={2} />
               <input
                 autoFocus
@@ -202,7 +233,7 @@ function LibraryContent() {
             </div>
           ) : null}
 
-          <div className="mt-4 flex items-center gap-2">
+          <div className="mt-4 flex flex-wrap items-center gap-2 sm:flex-nowrap">
             <div className="min-w-0 flex-1">
               <LibraryFilters
                 reading={reading}
@@ -211,8 +242,10 @@ function LibraryContent() {
                 onOwnershipChange={setOwnership}
               />
             </div>
-            <LibrarySortMenu sort={sort} onChange={changeSort} />
-            <LibraryViewToggle view={view} onChange={changeView} />
+            <div className="flex shrink-0 items-center gap-2">
+              <LibrarySortMenu sort={sort} onChange={changeSort} />
+              <LibraryViewToggle view={view} onChange={changeView} />
+            </div>
           </div>
 
           {overdueCount > 0 ? (
@@ -230,23 +263,23 @@ function LibraryContent() {
           {results.length > 0 ? (
             view === "list" ? (
               <div
-                className="mt-4 rounded-3xl border border-line bg-card px-4 py-2"
+                className="mt-4 rounded-3xl border border-line bg-card px-4 py-2 sm:px-5"
                 style={{ boxShadow: "0 12px 32px -24px rgba(43,42,38,0.3)" }}
               >
-                <ul>
+                <ul className="grid grid-cols-1 lg:grid-cols-2 lg:gap-x-6">
                   {results.map((b) => (
                     <BookListRow key={b.id} book={b} showStatus />
                   ))}
                 </ul>
               </div>
             ) : view === "grid" ? (
-              <ul className="mt-4 grid grid-cols-2 gap-3">
+              <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
                 {results.map((b) => (
                   <GridCard key={b.id} book={b} />
                 ))}
               </ul>
             ) : (
-              <ul className="mt-4 grid grid-cols-4 gap-3">
+              <ul className="mt-4 grid grid-cols-4 gap-3 sm:grid-cols-5 sm:gap-4 lg:grid-cols-6 xl:grid-cols-7">
                 {results.map((b) => (
                   <li key={b.id}>
                     <Link
@@ -286,9 +319,9 @@ function LibraryContent() {
             </div>
           )}
         </main>
-
-        <BottomNav active="library" />
       </div>
+
+      <BottomNav active="library" />
     </div>
   );
 }

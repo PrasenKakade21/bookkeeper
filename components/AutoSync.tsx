@@ -10,10 +10,10 @@ import { useBooks } from "@/store/books";
  * timer stays local-only. Failures stay silent; the next trigger retries.
  */
 export default function AutoSync() {
-  const { refresh, ready } = useBooks();
+  const { refresh, ready, dbRole } = useBooks();
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || dbRole !== "leader") return;
     let cancelled = false;
     const trigger = async () => {
       if (cancelled) return;
@@ -36,7 +36,7 @@ export default function AutoSync() {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", onOnline);
     };
-  }, [ready, refresh]);
+  }, [ready, dbRole, refresh]);
 
   return null;
 }

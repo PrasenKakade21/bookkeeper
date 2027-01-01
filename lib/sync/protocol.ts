@@ -53,14 +53,27 @@ export interface PushBody {
   sessions: SyncSession[];
 }
 
+export interface SyncCursor {
+  updatedAt: number;
+  id: string;
+}
+
 export interface PullBody {
   /** Return rows with updatedAt strictly greater than this. */
   since: number;
+  /** Optional keyset cursors for paginating beyond SYNC_PAGE_LIMIT. */
+  booksCursor?: SyncCursor;
+  sessionsCursor?: SyncCursor;
+  /** Optional flags to skip querying a table already drained during pagination. */
+  includeBooks?: boolean;
+  includeSessions?: boolean;
 }
 
 export interface PullResult {
   books: SyncBook[];
   sessions: SyncSession[];
+  hasMoreBooks: boolean;
+  hasMoreSessions: boolean;
   serverTime: number;
 }
 

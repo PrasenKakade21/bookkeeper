@@ -70,17 +70,17 @@ export default function EndSessionDialog({
 
   return (
     <div
-      className="fixed inset-0 z-30 flex items-end justify-center bg-ink-900/45"
+      className="fixed inset-0 z-30 flex items-end justify-center bg-ink-900/45 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="End reading session"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[430px] rounded-t-[28px] bg-cream-50 px-5 pb-8 pt-4"
+        className="w-full max-w-md rounded-t-[28px] bg-cream-50 px-5 pb-8 pt-4 sm:rounded-[28px] sm:border sm:border-line sm:shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-cream-300" aria-hidden />
+        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-cream-300 sm:hidden" aria-hidden />
         <h2 className="font-serif-display text-center text-[20px] font-semibold text-ink-900">
           End Session
         </h2>
